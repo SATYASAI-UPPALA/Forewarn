@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC backend: live state</title>
+<style>
+:root{--bg:#080E1A;--panel:#0F1829;--line:#25355A;--text:#F1F5FC;--muted:#AEBBD3;--blue:#4C8DFF;--green:#34D399;--amber:#F5B83D;--orange:#FF7A3D;--red:#F5466C;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+header{padding:18px 28px;border-bottom:1px solid var(--line);display:flex;gap:10px 22px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:19px;margin:0;font-weight:600}
+h2{font-size:15px;margin:0 0 10px;font-weight:600}
+#health{color:var(--muted);font-size:13px}
+main{padding:20px 28px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;grid-column:span 6;min-width:0;overflow-x:auto}
+section.wide{grid-column:span 12}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+small{color:var(--muted);display:block}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;border:1px solid currentColor;border-radius:20px;padding:0 9px;font-size:12px;white-space:nowrap}
+.ok{color:var(--green)}.warn{color:var(--amber)}.hot{color:var(--orange)}.bad{color:var(--red)}.info{color:var(--blue)}.dim{color:var(--muted)}
+button{font:inherit;font-size:13px;color:var(--text);background:#1B2A47;border:1px solid #3B5180;border-radius:7px;padding:4px 11px;cursor:pointer;margin-right:6px}
+button:hover{background:#25355A}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.empty{color:var(--muted);margin:4px 0}
+@media(max-width:1000px){section{grid-column:span 12}}
+</style>
+</head>
+<body>
+<header><h1>SOC backend: live state</h1><span id="health">Connecting</span></header>
+<main>
+  <section class="wide"><h2>Hub and long-lived agents</h2><div id="agents"></div></section>
+  <section><h2>Cases</h2><div id="cases"></div></section>
+  <section><h2>Waiting for a person</h2><div id="approvals"></div></section>
+  <section><h2>Short-lived agent runs</h2><div id="runs"></div></section>
+  <section><h2>Proactive findings</h2><div id="findings"></div></section>
+  <section class="wide"><h2>Audit log, newest first</h2><div id="events"></div></section>
+</main>
+<script>
+/* Everything is written with textContent: alert text comes from outside and must never be treated as HTML. */
+const $ = s => document.querySelector(s);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const t = ts => ts ? new Date(ts * 1000).toLocaleTimeString() : '';
+const get = p => fetch(p).then(r => r.json());
+function table(host, head, rows, emptyText){
+  host.replaceChildren();
+  if (!rows.length) return host.append(el('p', emptyText, 'empty'));
+  const tb = el('table'), th = el('tr');
+  head.forEach(h => th.append(el('th', h)));
+  tb.append(th);
+  rows.forEach(r => { const tr = el('tr'); r.forEach(c => { const td = el('td'); (Array.isArray(c) ? c : [c]).forEach(x => td.append(x instanceof Node ? x : el('span', String(x ?? '')))); tr.append(td); }); tb.append(tr); });
+  host.append(tb);
+}
+const pill = (text, cls) => el('span', text, 'pill ' + cls);
+const sevCls = s => ({critical:'bad', high:'hot', medium:'warn', low:'dim'}[s] || 'dim');
+async function decide(id, decision){
+  await fetch('/api/approvals/' + id, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({decision, by:'analyst (live page)'})});
+  refresh();
+}
+async function refresh(){
+  try {
+    const [h, a, cases, apr, fnd, ev] = await Promise.all(['/api/health','/api/agents?limit=12','/api/cases?limit=12','/api/approvals?limit=30','/api/findings?limit=12','/api/events?limit=40'].map(get));
+    $('#health').textContent = `Up ${Math.round(h.uptime_seconds / 60)} min. ${h.processed} items processed, ${h.queue} queued. Model: ${h.model.enabled ? h.model.name : 'off (fixed rules)'}. Actions: ${h.actions}. Autonomy: ${h.autonomy ? 'on' : 'paused'}. ` + h.connectors.map(c => `${c.name}: ${c.connected ? 'connected' : 'not connected'}`).join(', ') + '.';
+    const o = a.orchestrator;
+    table($('#agents'), ['Agent','Lifetime','Works','Status','Last action','Runs'],
+      [[[el('b', o.name), el('small', o.role)], 'Permanent', 'Hub', pill(o.status, o.status === 'working' ? 'info' : 'ok'), o.current || `${o.processed} items processed`, '']]
+      .concat(a.long_lived.map(x => [[el('b', x.name), el('small', x.role)], 'Long-lived', x.mode, pill(x.error ? 'error' : x.status, x.error ? 'bad' : x.status === 'working' ? 'info' : 'ok'), [el('span', x.error || x.last_action), el('small', t(x.last_ts))], el('span', `${x.ticks} ticks, ${x.calls} calls`, 'num')])), '');
+    table($('#cases'), ['Case','Severity','Status','Title'], cases.map(c => [el('span', c.id, 'num'), pill(c.severity, sevCls(c.severity)), pill(c.status.replace('_', ' '), c.status === 'closed' ? 'ok' : 'warn'), [el('span', c.title), el('small', c.report || c.summary || '')]]), 'No cases yet. Post an alert to /api/alerts.');
+    const pending = apr.filter(p => p.status === 'pending');
+    table($('#approvals'), ['Request','Action','Why',''], pending.map(p => { const y = el('button', 'Approve'), n = el('button', 'Decline'); y.onclick = () => decide(p.id, 'approve'); n.onclick = () => decide(p.id, 'decline'); return [el('span', p.id, 'num'), [el('b', p.action), el('small', p.target)], p.reason, [y, n]]; }), 'Nothing is waiting.');
+    table($('#runs'), ['Agent','Case','Result','Took'], a.short_lived.active.map(r => [r.agent, r.case_id || '', pill('running', 'info'), '']).concat(a.short_lived.recent.map(r => [r.agent, el('span', r.case_id || '', 'num'), [pill(r.status, r.status === 'done' ? 'ok' : 'bad'), el('small', r.summary)], el('span', r.ts_end ? ((r.ts_end - r.ts_start) * 1000).toFixed(0) + ' ms' : '', 'num')])), 'No short-lived agents have run yet.');
+    table($('#findings'), ['Finding','Severity','From','What'], fnd.map(f => [el('span', f.id, 'num'), pill(f.severity, sevCls(f.severity)), f.agent, [el('span', f.title), el('small', f.detail)]]), 'No proactive findings yet.');
+    table($('#events'), ['Time','Level','Agent','Event','Message','Case'], ev.map(e => [el('span', t(e.ts), 'num'), pill(e.level, {ALERT:'bad', WARN:'warn', NOTICE:'info'}[e.level] || 'dim'), e.agent, el('span', e.event, 'dim'), e.message, el('span', e.case_id || '', 'num')]), 'Nothing logged yet.');
+  } catch (e) { $('#health').textContent = 'Cannot reach the backend: ' + e.message; }
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

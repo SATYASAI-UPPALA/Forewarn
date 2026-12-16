@@ -1,0 +1,4 @@
+# The service itself runs on the Python standard library.
+anthropic>=2.21        # optional: lets agents reason with Claude instead of fixed rules
+# boto3                # optional: AWS connector (GuardDuty, CloudTrail, security groups)
+# azure-identity       # optional: Azure connector (Defender for Cloud alerts)

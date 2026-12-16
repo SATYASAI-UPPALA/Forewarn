@@ -1,0 +1,29 @@
+{
+  "port": 8787,
+  "bind": "127.0.0.1",
+  "cors_origins": ["http://localhost:4173", "http://127.0.0.1:4173"],
+  "db": "data/soc.db",
+
+  "autonomy": true,
+  "execute": false,
+  "min_confidence_for_auto": 0.7,
+  "max_auto_actions_per_hour": 20,
+  "max_short_lived": 8,
+
+  "fp_suppress_threshold": 0.9,
+  "fp_min_samples": 5,
+  "baseline_min_observations": 5,
+  "correlation_window_hours": 6,
+
+  "critical_assets": [],
+  "decoys": [],
+  "allowlist": [],
+  "inventory": [],
+  "hardening": [],
+  "change_windows": [],
+  "sources": {},
+
+  "llm": { "enabled": "auto", "model": "claude-opus-5-5" },
+  "aws": { "enabled": "auto", "region": null },
+  "azure": { "enabled": false, "subscription_id": "" }
+}
