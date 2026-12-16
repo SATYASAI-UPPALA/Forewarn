@@ -4,10 +4,11 @@ import time
 from collections import defaultdict
 
 from .. import prompts as P
-from .base import ShortLived, entity_values, link_values
+from .base import BOOL, STR, ShortLived, brief, entity_values, enum, link_values, said, schema
 
 CVE = re.compile(r'CVE-\d{4}-\d{4,7}', re.I)
 HOUR, DAY = 3600, 86400
+SEV_ORDER = ['low', 'medium', 'high', 'critical']
 SEV_WEIGHT = {'critical': 0.5, 'high': 0.35, 'medium': 0.2, 'low': 0.1}
 VERDICT_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['verdict', 'confidence', 'reason'], 'properties': {
     'verdict': {'type': 'string', 'enum': ['true_positive', 'needs_investigation', 'benign']},
@@ -45,10 +46,19 @@ class InfraAlertValidationAgent(ShortLived):
         key = (a.get('entities') or {}).get('host') or (a.get('entities') or {}).get('resource') or ''
         recent = self.store.q('SELECT id, status FROM alerts WHERE rule=? AND ts>? AND entities LIKE ? AND id!=?', (a['rule'], now - HOUR, f'%"{key}"%', a['id'])) if key else []
         if len(recent) >= 3:
-            return dict(real=True, flapping=True, summary=f'Real, and flapping: {len(recent) + 1} times in the last hour on {key}')
-        if recent:
-            return dict(real=True, summary=f'Real. Seen {len(recent)} other time(s) in the last hour on {key}')
-        return dict(real=True, summary='Real: no change window covers it and it is not a repeat')
+            res = dict(real=True, flapping=True, summary=f'Real, and flapping: {len(recent) + 1} times in the last hour on {key}')
+        elif recent:
+            res = dict(real=True, summary=f'Real. Seen {len(recent)} other time(s) in the last hour on {key}')
+        else:
+            res = dict(real=True, summary='Real: no change window covers it and it is not a repeat')
+        # the model names the likely cause; it cannot mark a real alert as not real
+        v = self.think(P.INFRA_VALIDATION, lambda: dict(alert=brief(a), repeats_last_hour=len(recent),
+                                                        same_host_last_day=[brief(r) for r in related_alerts(self.store, a.get('entities'), now - DAY, a['id'])[-15:]]),
+                       schema(likely_cause=enum('capacity', 'failure', 'misconfiguration', 'possible_attack', 'unknown'), note=STR))
+        if v:
+            res['likely_cause'] = v['likely_cause']
+            res['summary'] += f". Likely cause: {v['likely_cause'].replace('_', ' ')}. {said(v)}"
+        return res
 
 
 class TriageAgent(ShortLived):
@@ -185,6 +195,12 @@ class ExposureValidationAgent(ShortLived):
         facing, crit = bool(item.get('internet_facing')), asset in self.cfg.get('critical_assets', [])
         sev = 'critical' if facing and (crit or (epss or 0) >= 0.5) else 'high' if facing or crit else 'medium'
         note = f"Internet-facing: {'yes' if facing else 'no or unknown'}. Critical asset: {'yes' if crit else 'no'}. " + (f'EPSS {epss:.2f}.' if epss is not None else 'EPSS not available.')
+        v = self.think(P.EXPOSURE_VALIDATION, lambda: dict(finding={k: f[k] for k in ('kind', 'title', 'entities', 'detail')}, internet_facing=facing,
+                                                           critical_asset=crit, exploitation_probability=epss, rating_from_rules=sev),
+                       schema(severity=enum(*SEV_ORDER), note=STR))
+        if v:   # the model may raise the rating, never lower it
+            sev = max(sev, v['severity'], key=SEV_ORDER.index)
+            note += ' ' + said(v)
         self.store.update('findings', f['id'], severity=sev, detail=f['detail'] + ' Validation: ' + note)
         return dict(severity=sev, summary=f'Rated {sev}. {note}')
 
@@ -218,7 +234,13 @@ class ContainmentAgent(ShortLived):
 
     def run(self):
         r = self.hub.gateway.execute(self.ctx['action'], self.ctx['target'], self.case_id, self.ctx['allowed_by'])
-        return dict(action_id=r['id'], result=r['result'], summary=f"{self.ctx['action']} on {self.ctx['target']}: {r['result']}")
+        summary = f"{self.ctx['action']} on {self.ctx['target']}: {r['result']}"
+        # asked after the action has run, so the model can neither delay nor alter it
+        v = self.think(P.CONTAINMENT, lambda: dict(action=self.ctx['action'], target=self.ctx['target'], dry_run=r.get('mode') == 'dry-run', result=r['result'],
+                                                   case=self.case_id and self.store.one('SELECT title, category, severity, summary FROM cases WHERE id=?', (self.case_id,))))
+        if v:
+            summary += '. What to watch: ' + said(v, n=600)
+        return dict(action_id=r['id'], result=r['result'], summary=summary)
 
 
 class VerificationAgent(ShortLived):
@@ -233,7 +255,14 @@ class VerificationAgent(ShortLived):
         if act['mode'] == 'dry-run':
             return dict(verified=None, summary='Not verifiable: the action was a dry run, so nothing changed')
         later = self.store.one('SELECT COUNT(*) n FROM alerts WHERE ts>? AND entities LIKE ?', (act['ts'], f'%"{act["target"]}"%'))['n']
-        return dict(verified=later == 0, summary='No new alerts for the target since the action' if not later else f'{later} new alert(s) for the target since the action')
+        res = dict(verified=later == 0, summary='No new alerts for the target since the action' if not later else f'{later} new alert(s) for the target since the action')
+        v = self.think(P.VERIFICATION, lambda: dict(action={k: act[k] for k in ('action', 'target', 'ts', 'result')}, alerts_since=[brief(a) for a in self.store.q(
+            'SELECT * FROM alerts WHERE ts>? ORDER BY ts DESC LIMIT 30', (act['ts'],))]), schema(concern=BOOL, note=STR))
+        if v:
+            if v['concern']:   # the model may withdraw a pass, never grant one
+                res['verified'] = False
+            res['summary'] += '. Review: ' + said(v)
+        return res
 
 
 class CaseReportAgent(ShortLived):

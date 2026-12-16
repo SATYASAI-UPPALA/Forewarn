@@ -45,15 +45,20 @@ deception, infra, other. Point a SIEM webhook, a log forwarder or a script at th
     pip install anthropic
     ant auth login          # or set ANTHROPIC_API_KEY
 
-Restart the service. Six agents then reason with the model set in `config.json` (`llm.model`):
-Triage, the Domain Investigators, Correlation, Threat Hunt, Patch Planner and Case Report. Their
-system prompts are all in `soc/prompts.py` (also served at `GET /api/prompts`); edit the text there
-and restart to change how an agent reasons. If a call fails, that agent falls back to its rules.
+Restart the service. All twenty agents then reason with the model set in `config.json`
+(`llm.model`). Their system prompts are in `soc/prompts.py` (also served at `GET /api/prompts`);
+edit the text there and restart to change how an agent reasons. If the model is off or a call
+fails, the agent's rule result stands.
 
-The other agents have no prompt on purpose: the policy engine, containment, verification, infra
-validation and the false-positive memory stay fixed rules. Alert text is passed to the model as
-untrusted data and each reply is limited to a fixed schema, so the model cannot choose or approve
-an action. An investigator's model verdict can add suspicion but cannot cancel what the rules found.
+Every agent keeps its fixed rules and the model is bounded by them. It can add suspicion, stop a
+suppression, raise a severity or withdraw a verification pass. It cannot dismiss what the rules
+found, cause a suppression, lower a severity or grant a pass, and it never chooses, approves or
+carries out an action: the orchestrator's routing, the policy engine and the tool gateway are
+fixed code with no prompt. Alert text is passed to the model as untrusted data and each reply is
+limited to a fixed schema.
+
+Cost: with the model on, a suspicious alert leads to several calls (triage, investigators,
+containment notes, report). Agents on a schedule call the model only when something is new.
 
 ### Connect a cloud account
 

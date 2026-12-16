@@ -5,7 +5,9 @@ import urllib.request
 from collections import defaultdict
 
 from .. import prompts as P
-from .base import LongLived, entity_values, link_values
+from collections import Counter
+
+from .base import BOOL, INT, STR, LongLived, brief, entity_values, enum, link_values, said, schema
 
 KEV_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
 EPSS_URL = 'https://api.first.org/data/v1/epss?cve='
@@ -24,6 +26,17 @@ class FalsePositiveAgent(LongLived):
         return alert['rule'] + '|' + str(e.get('host') or e.get('user') or e.get('resource') or e.get('ip') or '')
 
     def assess(self, alert):
+        r = self._rules(alert)
+        if r['score'] >= self.cfg.get('fp_suppress_threshold', 0.9) and alert['severity'] != 'critical':
+            # about to be suppressed: the model may stop that, never cause it
+            v = self.think(P.FALSE_POSITIVE, lambda: dict(alert=brief(alert), history=r, recent_same_rule=[brief(a) for a in self.store.q(
+                'SELECT * FROM alerts WHERE rule=? AND id!=? ORDER BY ts DESC LIMIT 10', (alert['rule'], alert['id']))]), schema(safe_to_suppress=BOOL, reason=STR))
+            if v and not v['safe_to_suppress']:
+                self.note(f"Not suppressing {alert['id']}: {said(v, 'reason')}", 'fp.second_look', 'NOTICE')
+                return dict(score=0.5, samples=r['samples'], reason='History says harmless, but this one differs: ' + said(v, 'reason'))
+        return r
+
+    def _rules(self, alert):
         self.calls += 1
         vals = entity_values(alert.get('entities'))
         for a in self.cfg.get('allowlist', []):
@@ -99,9 +112,11 @@ class DetectionLearningAgent(LongLived):
             stats[a['rule']][1] += a['verdict'] in ('false_positive', 'benign')
         self.remember('rule_stats', {r: {'alerts': v[0], 'harmless': v[1]} for r, v in stats.items()})
         for rule, (n, harmless) in stats.items():
-            if n >= 5 and harmless / n >= 0.8:
+            if n >= 5 and harmless / n >= 0.8 and self.is_new('tuning:' + rule):
+                v = self.think(P.DETECTION, lambda: dict(rule=rule, alerts=n, harmless=harmless, samples=[dict(brief(a), reason=a['reason']) for a in self.store.q(
+                    'SELECT * FROM alerts WHERE rule=? ORDER BY ts DESC LIMIT 8', (rule,))]))
                 self.hub.finding(self, 'tuning', 'tuning:' + rule, f'Rule "{rule}" is mostly noise', 'low', {},
-                                 f'{harmless} of {n} alerts were harmless. Proposal: narrow the rule or add an exception. A person must review before any change.')
+                                 f'{harmless} of {n} alerts were harmless. Proposal: ' + (said(v, n=600) if v else 'narrow the rule or add an exception.') + ' A person must review before any change.')
         self.note(f'Scored {len(stats)} detection rules')
 
 
@@ -137,9 +152,11 @@ class AssetTelemetryAgent(LongLived):
             limit = self.cfg.get('sources', {}).get(name)
             if limit is None and s['count'] >= 20:
                 limit = max(60, 10 * (s['last'] - s['first']) / s['count'] / 60)   # ten times its usual gap
-            if limit and now - s['last'] > limit * 60:
+            if limit and now - s['last'] > limit * 60 and self.is_new(f"silent:{name}:{int(s['last'])}"):
+                v = self.think(P.TELEMETRY, lambda: dict(source=name, minutes_silent=int((now - s['last']) / 60), usual_gap_minutes=int(limit), events_seen=s['count'],
+                                                         open_cases=self.store.q("SELECT id, title, category, entities FROM cases WHERE status!='closed' LIMIT 15")))
                 self.hub.finding(self, 'blind-spot', f"silent:{name}:{int(s['last'])}", f'Log source "{name}" has gone silent', 'medium', {},
-                                 f"Last event {int((now - s['last']) / 60)} minutes ago; expected at least one every {int(limit)} minutes.")
+                                 f"Last event {int((now - s['last']) / 60)} minutes ago; expected at least one every {int(limit)} minutes." + (' ' + said(v, n=600) if v else ''))
         self.remember('sources', self.sources)
         self.remember('assets', self.assets)
         self.note(f'{len(self.assets)} assets and {len(self.sources)} log sources tracked' + (f', {polled} alerts pulled from cloud' if polled else ''))
@@ -161,9 +178,18 @@ class ThreatIntelAgent(LongLived):
             data = json.load(r)
         new = {v['cveID']: [v.get('vendorProject', ''), v.get('product', ''), v.get('vulnerabilityName', ''), v.get('dateAdded', ''),
                             v.get('knownRansomwareCampaignUse', '')] for v in data.get('vulnerabilities', [])}
-        added = len(set(new) - set(self.kev)) if self.kev else 0
+        fresh = sorted(set(new) - set(self.kev)) if self.kev else []
+        added = len(fresh)
         self.kev = new
         self.remember('kev', new)
+        v = fresh and self.think(P.INTEL, lambda: dict(
+            new_entries=[dict(cve=c, vendor=new[c][0], product=new[c][1], name=new[c][2], ransomware=new[c][4]) for c in fresh[:40]],
+            inventory=self.cfg.get('inventory', []) + self.store.mem_get('Vulnerability and Exposure Agent', 'inventory', []),
+            assets_seen=list(self.store.mem_get('Asset and Telemetry Agent', 'assets', {}))[:150]),
+            schema(relevant={'type': 'array', 'items': schema(cve=STR, why=STR)}), 'medium')
+        for r in (v or {}).get('relevant', [])[:10]:
+            if r.get('cve') in fresh:   # only ids that really are new; the model cannot invent one
+                self.hub.finding(self, 'intel', 'intel:' + r['cve'], f"{r['cve']} is newly exploited and may affect us", 'medium', {}, f"{new[r['cve']][2]}. " + said(r, 'why'))
         self.note(f"CISA KEV catalogue {data.get('catalogVersion', '')} loaded: {len(new)} exploited CVEs" + (f', {added} new' if added else ''), 'intel.kev_refreshed')
 
     def kev_lookup(self, cve):
@@ -200,6 +226,9 @@ class VulnExposureAgent(LongLived):
     mode = 'proactive'
     interval = 900
 
+    def kev_entry(self, cve):
+        return self.hub.call('intel', 'kev_lookup', cve)
+
     def tick(self):
         inv = self.cfg.get('inventory', []) + self.mem('inventory', [])
         found = 0
@@ -212,9 +241,10 @@ class VulnExposureAgent(LongLived):
                                                    ent, f"{k['name']}. In the CISA catalogue since {k['added']}." + (' Used in ransomware campaigns.' if k['ransomware'] == 'Known' else '')))
             if not item.get('cves') and item.get('product'):
                 hits = self.hub.call('intel', 'kev_for_product', item.get('vendor', ''), item['product'])
-                if hits:
+                if hits and self.is_new(f"review:{item['asset']}:{item['product']}"):
+                    v = self.think(P.VULNERABILITY, lambda: dict(item=item, catalogue_entries=[self.kev_entry(c) for c in sorted(hits)[-15:]]))
                     found += bool(self.hub.finding(self, 'vulnerability-review', f"review:{item['asset']}:{item['product']}", f"{item['asset']} runs {item['product']}, which has {len(hits)} exploited CVEs", 'medium',
-                                                   ent, 'No version or scan result was supplied, so the version must be checked against: ' + ', '.join(sorted(hits)[-8:]) + '.'))
+                                                   ent, 'No version or scan result was supplied, so the version must be checked against: ' + ', '.join(sorted(hits)[-8:]) + '.' + (' ' + said(v, n=600) if v else '')))
         cloud = 0
         for c in self.hub.connectors:
             if c.connected:
@@ -249,6 +279,14 @@ class IdentityBehaviourAgent(LongLived):
         h = self.base.get('host:' + str(e.get('host')))
         if h and h['n'] >= need and alert['rule'] not in h['rules']:
             out.append(f"First time \"{alert['rule']}\" has fired on {e['host']}")
+        if out:
+            v = self.think(P.BEHAVIOUR, lambda: dict(alert=brief(alert), departures=out, baseline=dict(
+                user=u and dict(observations=u['n'], countries=u['countries'], addresses_used=len(u['ips']), active_hours_utc=[i for i, c in enumerate(u['hours']) if c]),
+                host=h and dict(observations=h['n'], rules_seen=h['rules']))), schema(risk=enum('low', 'medium', 'high'), note=STR))
+            if v:
+                self.note(f"Departures for {e.get('user') or e.get('host')} rated {v['risk']}: {said(v)}", 'behaviour.assessed')
+                if v['risk'] == 'high':   # the model may add to the evidence, never remove a departure
+                    out.append('Assessment: ' + said(v))
         return out
 
     def observe(self, alert):
@@ -293,8 +331,12 @@ class AttackPathAgent(LongLived):
                     if len(path) >= 2 and reach & crit:
                         target = sorted(reach & crit)[0]
                         key = 'path:' + '>'.join(p[0] for p in path) + '>' + target
-                        new += bool(self.hub.finding(self, 'attack-path', key, f'{len(path)} linked weaknesses lead to {target}', 'high', {'resource': target},
-                                                     ' Then: '.join(f'{p[1]} ({p[0]})' for p in path) + f'. Together they reach the critical asset {target}.'))
+                        if self.is_new(key):
+                            v = self.think(P.ATTACK_PATH, lambda: dict(target=target, steps=[dict(id=p[0], title=p[1], shares=sorted(p[2])) for p in path]),
+                                           schema(narrative=STR, cut=STR), 'medium')
+                            new += bool(self.hub.finding(self, 'attack-path', key, f'{len(path)} linked weaknesses lead to {target}', 'high', {'resource': target},
+                                                         ' Then: '.join(f'{p[1]} ({p[0]})' for p in path) + f'. Together they reach the critical asset {target}.'
+                                                         + (f" How an attacker would use it: {said(v, 'narrative', 700)} Best place to break it: {said(v, 'cut')}" if v else '')))
                         continue
                     for it in items:
                         if it[0] not in seen and it[2] & reach:
@@ -322,7 +364,12 @@ class DeceptionAgent(LongLived):
     def check(self, alert):
         self.calls += 1
         text = ' '.join([alert.get('title', ''), alert.get('description', '')] + entity_values(alert.get('entities'))).lower()
-        return next((d for d in self.decoys() if d.lower() in text), None)
+        d = next((d for d in self.decoys() if d.lower() in text), None)
+        if d:
+            v = self.think(P.DECEPTION, lambda: dict(decoy=d, alert=brief(alert)))
+            if v:
+                self.note(f'Decoy {d} was touched. {said(v, n=600)}', 'decoy.assessed', 'NOTICE')
+        return d
 
     def tick(self):
         self.note(f'{len(self.decoys())} decoys registered and watched')
@@ -339,7 +386,9 @@ class HardeningAgent(LongLived):
         for h in self.cfg.get('hardening', []):
             k = h['action'] + ':' + h['target']
             if time.time() - last.get(k, 0) >= h.get('every_hours', 24) * HOUR:
-                self.hub.request_action(h['action'], h['target'], 'Scheduled hardening: ' + h.get('name', k), None, 1.0)
+                v = self.think(P.HARDENING, lambda: dict(item=h, open_cases_on_target=self.store.q(
+                    "SELECT id, title, status FROM cases WHERE status!='closed' AND entities LIKE ?", (f'%"{h["target"]}"%',))))
+                self.hub.request_action(h['action'], h['target'], 'Scheduled hardening: ' + h.get('name', k) + ('. Checks: ' + said(v, n=500) if v else ''), None, 1.0)
                 last[k], due = time.time(), due + 1
         self.remember('last', last)
         self.note(f"{len(self.cfg.get('hardening', []))} scheduled items, {due} run this cycle")
@@ -354,8 +403,17 @@ class HuntPlannerAgent(LongLived):
 
     def tick(self):
         from .shortlived import ThreatHuntAgent
-        i = self.mem('next', 0)
-        h = self.HYPOTHESES[i % len(self.HYPOTHESES)]
+        i, why = self.mem('next', 0), ''
+        idx, last = i % len(self.HYPOTHESES), self.mem('last_run', 0)
+        recent = self.store.q('SELECT * FROM alerts WHERE ts>? ORDER BY ts DESC', (time.time() - DAY,))
+        if any(a['ts'] > last for a in recent):   # only ask when something new has arrived
+            v = self.think(P.HUNT_PLANNER, lambda: dict(hunts=[dict(index=n, name=x) for n, x in enumerate(self.HYPOTHESES)],
+                                                        by_category=Counter(a['category'] for a in recent), by_verdict=Counter(str(a['verdict']) for a in recent),
+                                                        latest_titles=[a['title'] for a in recent[:20]]), schema(index=INT, reason=STR))
+            if v and isinstance(v.get('index'), int) and 0 <= v['index'] < len(self.HYPOTHESES):
+                idx, why = v['index'], ' Chosen because: ' + said(v, 'reason', 200)
+        h = self.HYPOTHESES[idx]
         self.remember('next', i + 1)
+        self.remember('last_run', time.time())
         r = self.hub.spawn(ThreatHuntAgent, None, hypothesis=h)
-        self.note(f"Hunt \"{h}\": {r.get('summary', 'no result')}")
+        self.note(f"Hunt \"{h}\": {r.get('summary', 'no result')}.{why}")

@@ -17,6 +17,30 @@ def link_values(entities):
     return [str(v) for k, v in (entities or {}).items() if v and k.split('_')[0] in ('user', 'host', 'ip', 'resource', 'domain')]
 
 
+STR, BOOL, INT = {'type': 'string'}, {'type': 'boolean'}, {'type': 'integer'}
+
+
+def schema(**props):
+    return {'type': 'object', 'additionalProperties': False, 'required': list(props), 'properties': props}
+
+
+def enum(*values):
+    return {'type': 'string', 'enum': list(values)}
+
+
+def said(v, key='note', n=400):
+    """A text field from a model reply, cut to a safe length."""
+    return str(v.get(key, ''))[:n]
+
+
+NOTE = schema(note=STR)
+ALERT_KEYS = ('id', 'ts', 'source', 'rule', 'severity', 'category', 'title', 'description', 'entities', 'verdict')
+
+
+def brief(alert):
+    return {k: alert.get(k) for k in ALERT_KEYS}
+
+
 class LongLived:
     name = 'Agent'
     role = ''
@@ -35,6 +59,16 @@ class LongLived:
         self.last_action, self.last_ts = text, time.time()
         if event:
             self.store.event(level, self.name, event, text, case_id)
+
+    def think(self, prompt, data, schema=None, effort='low'):
+        """Ask the model with this agent's prompt. None when the model is off or the call fails,
+        so the caller keeps its rule result. `data` may be a function, built only if the model is on."""
+        if not self.hub.llm.enabled:
+            return None
+        return self.hub.llm.ask(prompt, data() if callable(data) else data, schema or NOTE, self.name, effort)
+
+    def is_new(self, key):
+        return not self.store.one('SELECT id FROM findings WHERE key=?', (key,))
 
     def mem(self, key, default=None):
         return self.store.mem_get(self.name, key, default)
@@ -60,6 +94,13 @@ class ShortLived:
     def run(self):
         """Do the one job and return a dict with at least a 'summary'. Override."""
         raise NotImplementedError
+
+    def think(self, prompt, data, schema=None, effort='low'):
+        """Ask the model with this agent's prompt. None when the model is off or the call fails,
+        so the caller keeps its rule result. `data` may be a function, built only if the model is on."""
+        if not self.hub.llm.enabled:
+            return None
+        return self.hub.llm.ask(prompt, data() if callable(data) else data, schema or NOTE, self.name, effort)
 
     def log(self, event, text, level='INFO'):
         self.store.event(level, self.name, event, text, self.case_id)
