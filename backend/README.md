@@ -1,7 +1,7 @@
 # SOC backend
 
 A hub-and-spoke agent service. One orchestrator receives every alert and finding and decides which
-agents work on it. Eleven long-lived agents keep memory and run on the orchestrator's schedule;
+agents work on it. Twelve long-lived agents keep memory and run on the orchestrator's schedule;
 nine short-lived agent types are created for one job and then end.
 
 ## Run it
@@ -45,7 +45,7 @@ deception, infra, other. Point a SIEM webhook, a log forwarder or a script at th
     pip install anthropic
     ant auth login          # or set ANTHROPIC_API_KEY
 
-Restart the service. All twenty agents then reason with the model set in `config.json`
+Restart the service. Every agent then reasons with the model set in `config.json`
 (`llm.model`). Their system prompts are in `soc/prompts.py` (also served at `GET /api/prompts`);
 edit the text there and restart to change how an agent reasons. If the model is off or a call
 fails, the agent's rule result stands.
@@ -90,6 +90,7 @@ Decoys, inventory items and change windows can also be added while running: `POS
 |---|---|
 | GET `/api/health` | Status, model, connectors, action mode |
 | GET `/api/agents` | Orchestrator, long-lived agents, short-lived types and recent runs |
+| GET `/api/knowledge` | Attack patterns the Knowledge Base Agent has learned from closed cases |
 | GET `/api/alerts`, `/api/cases`, `/api/cases/{id}`, `/api/findings`, `/api/approvals`, `/api/actions`, `/api/events` | Read state (`?limit=`) |
 | POST `/api/alerts` | Ingest one alert or a list |
 | POST `/api/approvals/{id}` | `{"decision": "approve" or "decline", "by": "name"}` |
@@ -107,7 +108,7 @@ Decoys, inventory items and change windows can also be added while running: `POS
     run.py                  entry point
     config.json             settings
     soc/orchestrator.py     the hub: intake, routing, playbooks, cases, approvals, scheduler
-    soc/agents/longlived.py the eleven long-lived agents
+    soc/agents/longlived.py the twelve long-lived agents
     soc/agents/shortlived.py the nine short-lived agent types
     soc/agents/base.py      agent base classes
     soc/policy.py           policy engine and tool gateway

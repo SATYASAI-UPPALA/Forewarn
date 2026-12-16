@@ -76,6 +76,8 @@ def make_handler(hub):
                                                short_lived=dict(types=[dict(name=t.name, role=t.role, mode=t.mode, time_limit_seconds=t.ttl) for t in SHORT_TYPES],
                                                                 active=list(hub.active.values()),
                                                                 recent=store.q('SELECT * FROM runs ORDER BY ts_start DESC LIMIT ?', (limit,)))))
+                if p == '/api/knowledge':
+                    return self.send(200, dict(patterns=hub.agents['kb'].patterns()))
                 if p == '/api/prompts':
                     return self.send(200, dict(model_enabled=hub.llm.enabled, guard=P.GUARD, agents=P.BY_AGENT))
                 if p == '/api/alerts':

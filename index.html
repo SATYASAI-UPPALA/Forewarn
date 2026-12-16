@@ -345,6 +345,62 @@ tbody tr.click:hover td{background:var(--panel-2)}
 .af-src b{font-size:12px;font-weight:600;color:var(--muted)}
 .af-src span{display:flex;justify-content:space-between;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:4px 10px;color:var(--text)}
 .af-src span em{font-style:normal;font-weight:600;color:var(--muted)}.af-src span.on em{color:var(--pink)}
+[data-fagent]{cursor:pointer}
+[data-fagent]:hover{border-color:color-mix(in srgb,currentColor 65%,var(--line-2))}
+[data-fagent]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.af [data-fagent].sel{border-color:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 26%,transparent)}
+.af-kb.sel{color:var(--pink)}
+.ad-ic{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;margin-right:10px;vertical-align:-9px;background:color-mix(in srgb,currentColor 16%,transparent);border:1px solid color-mix(in srgb,currentColor 30%,transparent)}.ad-ic .ic{color:inherit}
+.ad-can{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ad-can li{position:relative;padding-left:26px;font-size:13.5px;line-height:1.45;color:var(--text)}
+.ad-can li::before{content:"";position:absolute;left:3px;top:4px;width:11px;height:6px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.ad-not{font-size:13.5px;line-height:1.45;color:var(--text);margin:0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--s-suspected) 35%,transparent);background:color-mix(in srgb,var(--s-suspected) 8%,transparent)}
+.drawer .dh .num{color:var(--muted);font-weight:500;margin-left:6px}
+.af-more{display:block;white-space:nowrap;margin-top:5px;font-size:11px;font-weight:600;color:currentColor;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+[data-fagent]:hover .af-more{text-decoration-color:currentColor}
+.ad-hero{margin:-26px -28px 0;padding:30px 28px 20px;display:grid;grid-template-columns:auto 1fr;gap:14px 14px;align-items:center;background:linear-gradient(140deg,color-mix(in srgb,currentColor 20%,var(--panel)),var(--panel) 72%);border-bottom:1px solid var(--line)}
+.ad-hero .ad-ic{width:46px;height:46px;border-radius:13px;margin:0;vertical-align:0;background:currentColor;border:0;box-shadow:0 8px 22px color-mix(in srgb,currentColor 38%,transparent)}
+.ad-hero .ad-ic .ic{color:#fff;width:22px;height:22px}
+.ad-hero h2{margin:0 0 7px;font-size:20px;color:var(--text);padding-right:56px}
+.ad-hero p{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ad-hero .ad-does{grid-column:1/-1;display:block;font-size:14px;line-height:1.5;color:var(--text)}
+.ad-state{font-size:12px;font-weight:600;padding:3px 9px 3px 20px;border-radius:99px;border:1px solid var(--line-2);color:var(--muted);position:relative}
+.ad-state::before{content:"";position:absolute;left:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:currentColor}
+.ad-state.on{color:var(--s-resolved);border-color:color-mix(in srgb,var(--s-resolved) 45%,transparent);background:color-mix(in srgb,var(--s-resolved) 10%,transparent)}
+.ad-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0 4px}
+.ad-stats div{padding:12px 12px 10px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--text) 3%,transparent);min-width:0}
+.ad-stats strong{display:block;font-size:22px;font-weight:600;line-height:1.15;color:var(--text)}
+.ad-stats strong.sm{font-size:13.5px;line-height:1.3;min-height:25px;display:flex;align-items:center}
+.ad-stats small{display:block;margin-top:4px;font-size:12px;color:var(--muted)}
+.ad-tabs{display:flex;gap:4px;margin:16px 0 0;border-bottom:1px solid var(--line);position:sticky;top:-26px;background:var(--panel);z-index:1}
+.ad-tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 12px;font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer}
+.ad-tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--blue)}
+.ad-tabs button:focus-visible,.ad-link:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ad-tabs .num{margin-left:4px;padding:1px 7px;border-radius:99px;font-size:11.5px;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.ad-h{font-size:13.5px;font-weight:600;margin:22px 0 10px;color:var(--text);display:flex;align-items:center;gap:8px}
+.ad-h .num{color:var(--muted);font-weight:500}
+.ad-link{margin-left:auto;background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:var(--blue);cursor:pointer}
+.ad-io{display:grid;grid-template-columns:1fr 18px 1.15fr 18px 1fr;align-items:stretch}
+.ad-io div{padding:10px 11px;border:1px solid var(--line);border-radius:11px;min-width:0;background:color-mix(in srgb,var(--text) 3%,transparent)}
+.ad-io div.me{border-color:color-mix(in srgb,currentColor 55%,transparent);background:color-mix(in srgb,currentColor 11%,transparent)}
+.ad-io small{display:block;font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.ad-io b{display:block;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--text);overflow-wrap:anywhere}
+.ad-io i{align-self:center;height:0;border-top:2px dashed color-mix(in srgb,currentColor 60%,transparent)}
+.ad-next{margin:9px 0 0;font-size:12.5px;color:var(--muted)}.ad-next b{color:var(--text);font-weight:600}
+.ad-facts{margin:18px 0 0;display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px}
+.ad-facts dt{color:var(--muted)}.ad-facts dd{margin:0;color:var(--text);line-height:1.45}
+.ad-pats{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ad-pats li{padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--pink) 30%,transparent);background:color-mix(in srgb,var(--pink) 7%,transparent);font-size:13px;line-height:1.45;color:var(--text)}
+.ad-pats b{display:block;font-size:12px;font-weight:600;color:var(--pink);margin-bottom:2px}
+.ad-tl{list-style:none;margin:0;padding:0 0 0 2px}
+.ad-tl li{position:relative;padding:0 0 16px 22px}
+.ad-tl li::before{content:"";position:absolute;left:4px;top:12px;bottom:-4px;width:1px;background:var(--line-2)}
+.ad-tl li:last-child{padding-bottom:0}.ad-tl li:last-child::before{display:none}
+.ad-pt{position:absolute;left:0;top:5px;width:9px;height:9px;border-radius:50%;padding:0!important;background:currentColor!important;border:0!important;box-shadow:0 0 0 3px var(--panel)}
+.ad-tl p{margin:0;font-size:13.5px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+.ad-tl small{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:5px;font-size:12px;color:var(--muted)}
+.ad-tl code{font-size:11.5px;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text)}
+.ad-empty{margin:0;padding:14px;border:1px dashed var(--line-2);border-radius:11px;font-size:13px;color:var(--muted)}
 .af-legend{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--muted)}
 .af-legend span::before{content:"";display:inline-block;width:18px;height:4px;border-radius:2px;background:var(--line-2);margin-right:8px;vertical-align:middle}
 .af-legend span.on::before{background:var(--blue)}.af-legend span.lp::before{background:var(--pink)}
@@ -1083,7 +1139,7 @@ function incChart(list){
     <div class="legend">${['Critical','High','Medium','Low'].map(s => `<span class="lg-${s}">${s}</span>`).join('')}</div>`;
 }
 function openIncident(id){
-  const i = INC.find(x => x.id === id); if (!i) return; openDrawer.id = null;
+  const i = INC.find(x => x.id === id); if (!i) return; openDrawer.id = null; openDrawer.agent = null;
   const tl = [[i.ts, 'Detected', i.src], [i.tTriage, 'Triaged', 'SOC Orchestrator opened the case and assigned agents'], i.tContain && [i.tContain, 'Contained', i.handled], [i.tClose, 'Closed', i.analyst ? 'Signed off by ' + i.analyst : 'Verification Agent confirmed and closed']].filter(t => t && t[0] <= INC_NOW);
   const agents = ['SOC Orchestrator', {Identity:'Identity and Behaviour Agent', Email:'Threat Intelligence Agent', Cloud:'Vulnerability and Exposure Agent', Code:'Vulnerability and Exposure Agent', Data:'Identity and Behaviour Agent'}[i.cat] || 'Investigation and Hunting Agent', 'Risk and Correlation Agent'].concat(i.actions.length ? ['Remediation Agent','Verification Agent'] : []);
   $('#drawer').innerHTML = `<button class="close" data-close>Close</button>${sevPill(i.sev)} <span class="tag">${i.status}</span><h2>${i.title}</h2><p class="note">${i.summary}</p>
@@ -1254,57 +1310,172 @@ function agentLanes(sel){
 }
 
 /* ---------- Agent flow diagram (Preemptive cyber defence) ---------- */
+/* ---------- Agent panel: opens from the agent flow with what the agent can do and its own log ---------- */
+const FLOW_INFO = {
+  'Identity and Behaviour Agent':{lane:'Behavioural baselining', tone:'blue', ic:'baseline', access:'Read only',
+    does:'Learns what normal looks like for every identity and workload, and reports activity that leaves that baseline.',
+    can:['Build and refresh a baseline for each user, service account and workload','Flag a first-time country, address, hour or repository','Rate how far the behaviour is from normal','Send a drift signal to the Risk and Correlation Agent'],
+    cannot:'Reset, lock or disable an identity. It only reads activity.', tools:['Entra ID logs','CloudTrail','GitHub audit log']},
+  'Vulnerability and Exposure Agent':{lane:'Pre-attack prevention', tone:'green', ic:'prealert', access:'Read only',
+    does:'Finds known flaws and open exposure before anyone can use them.',
+    can:['Scan images, hosts and dependencies for known flaws','Check cloud configuration for public or over-permissive resources','Raise an exposure finding that names the affected asset','Hand a fix plan to the patch pipeline'],
+    cannot:'Exploit a flaw to prove it, or change a resource.', tools:['Trivy','AWS Inspector','Defender for Cloud']},
+  'Threat Intelligence Agent':{lane:'Predictive threat intelligence', tone:'violet', ic:'intel', access:'Read only',
+    does:'Watches for signs that someone is preparing an attack, and matches them to what you actually run.',
+    can:['Follow exploited-vulnerability lists, exploit probability scores, leak feeds and new domain registrations','Match each item to your software, domains and accounts','Raise a targeting signal before an attack starts','Answer lookups from the other agents'],
+    cannot:'Send your data to an outside feed. It only reads.', tools:['CISA KEV','EPSS','Leak feeds','Domain registrations']},
+  'Deception sensor':{lane:'Deception', tone:'amber', ic:'decoy', access:'Read only',
+    does:'Watches planted credentials, records and hosts that no real user has a reason to touch.',
+    can:['Watch every decoy for a read, a sign-in or a connection','Raise a high-confidence signal on the first touch','Record who touched it, from where and with what'],
+    cannot:'Act against the intruder. It reports, and the policy engine decides.', tools:['Decoy credentials','Decoy records','Decoy hosts']},
+  'Remediation Agent':{lane:'Moving target defence', tone:'orange', ic:'moving', access:'Write, scoped by policy',
+    does:'Keeps the estate changing so that what an attacker learned goes stale, and carries out approved fixes.',
+    can:['Rotate credentials and keys on a schedule','Rebuild workloads from a clean image','Shift addresses so mapped targets go stale','Apply containment that the policy engine allows'],
+    cannot:'Make a change that has not passed the policy engine. Production changes wait for a person.', tools:['MCP tool gateway','Patch Manager','WAF','IAM']},
+  'Risk and Correlation Agent':{lane:'Correlate', tone:'violet', ic:'paths', access:'Read only',
+    does:'Joins weak signals from the five lanes into one finding and sets how serious it is.',
+    can:['Join signals that touch the same identity, asset or attack path','Set the state of a finding: predictive risk, anomaly, suspected or confirmed','Rank findings by exposure and by how important the asset is','Pass each finding to the policy engine'],
+    cannot:'Raise a finding to suspected on one source alone. It needs evidence from two or more.', tools:['Finding store','Signal graph']},
+  'Policy engine':{lane:'Decide', tone:'teal', ic:'bound', access:'Fixed rules, not an AI agent',
+    does:'Decides what may happen to each finding. Its rules are written by people and no agent can change them.',
+    can:['Allow a reversible action to run without a person','Send a production change to the approval queue','Refuse an action that is outside the limits','Hold every action when autonomy is paused'],
+    cannot:'Be edited by an agent. Only a person can change the policy.', tools:['Action allow-list','Approval queue','Autonomy switch']},
+  'Knowledge Base Agent':{lane:'Learning loop', tone:'pink', ic:'kb', access:'Read, and drafts for review', logAs:'Knowledge and Learning Agent',
+    does:'Keeps the library of attack patterns, fixes and playbooks, and teaches the other agents from it.',
+    can:['Store each new attack as a pattern once the case is understood','Record every fix that was verified to work','Update baselines, exposure checks, intel matching, decoy placement and rotation','Draft new detection rules and playbooks'],
+    cannot:'Put a new rule live on its own. A person reviews each draft first.', tools:['Case store','Pattern library','Detection rules repository']}
+};
+function kbLessons(){
+  const fixes = S.findings.filter(f => f.state === 'resolved'), touched = S.decoys.filter(d => !d.ok).length;
+  return (S.contained ? [['New attack pattern','the sequence in case F-1042, stored as a detection and a playbook']] : [])
+    .concat(touched ? [['New attack pattern','how the decoy was found and used']] : [])
+    .concat(S.intel.slice(0, 2).map(t => ['New threat signal', t.name]))
+    .concat(fixes.map(f => ['Fix that worked', f.title]));
+}
+/* What each agent really does in the backend. Shown instead of the demo text when the Live backend is selected. */
+const RO = 'Read only';
+const LIVE_INFO = {
+  'Identity and Behaviour Agent':{access:RO, can:['Build a baseline for each user and host from the alerts it sees','Report a first-time country, a new address, an unusual hour, or a rule that never fired on that host','Pass those departures to triage as evidence','Rate the departures together, when the model is on'], cannot:'Reset, lock or disable an identity.'},
+  'Vulnerability and Exposure Agent':{access:RO, can:['Match the software inventory against the CISA list of exploited vulnerabilities','Read open security groups from a connected cloud account','Raise a weakness finding that names the asset','Start exposure validation and a patch plan for each one'], cannot:'Scan or exploit anything itself, or change a resource.'},
+  'Threat Intelligence Agent':{access:RO, can:['Download the CISA catalogue of exploited vulnerabilities every six hours','Look up the exploitation probability of a CVE from FIRST.org','Tell other agents whether an address was malicious before','Flag newly listed vulnerabilities that match what you run, when the model is on'], cannot:'Send your data to an outside feed.'},
+  'Deception sensor':{access:RO, can:['Keep the register of decoy names','Check every alert for a decoy name','Mark any alert that touches a decoy as hostile'], cannot:'Create or place decoys in your systems. You register the names.'},
+  'Remediation Agent':{access:'Asks for changes, never makes them', can:['Keep the schedule of credential rotations and rebuilds from the configuration','Ask the hub for each change when it is due','Add checks to make before and after, when the model is on'], cannot:'Make a change itself. Each one goes through the policy engine, and is a dry run today.'},
+  'Risk and Correlation Agent':{access:RO, can:['Join alerts that share a user, host, address or resource into one case','Watch each open case for related alerts for six hours','Join alerts that share no name on the model\'s judgement, when the model is on'], cannot:'Close a case or choose an action.'},
+  'Policy engine':{access:'Fixed rules, not an AI agent', does:'Fixed rules that decide whether each action is allowed, needs a person, or is refused.', can:['Allow a reversible action when confidence is high enough','Send every other action to the approval queue','Refuse an action it does not know','Hold every action when autonomy is paused'], cannot:'Be changed by an agent. Its limits are set in the backend configuration.'},
+  'Knowledge Base Agent':{access:RO, can:['Store each confirmed attack as a pattern when its case closes','Record which response actions were used against it','Tell triage when a new alert matches a known pattern','Describe the pattern and its earliest signal, when the model is on'], cannot:'Change a detection rule or take an action.'}
+};
+const FLOW_IO = {'Risk and Correlation Agent':['Signals from the five lanes','One joined finding','Policy engine'], 'Policy engine':['Findings and requested actions','Allow, ask a person, or refuse','The three outcomes'],
+  'Knowledge Base Agent':['Outcomes, cases and fixes','Patterns and updated checks','The five lanes']};
+/* One agent's log, newest first. Live rows come from outside, so every field is escaped; demo rows are our own text. */
+function agentLogs(name){
+  const a = FLOW_INFO[name]; if (!a) return [];
+  if (LIVE.on && LIVE.d) { const comp = fname(name); return LIVE.d.events.filter(e => e.agent === comp).map(e => ({level:escH(e.level), msg:escH(e.message), ts:lt(e.ts), event:escH(e.event), f:e.case_id ? escH(e.case_id) : ''})); }
+  const comp = a.logAs || name; return (S.logs || []).filter(l => l.comp === comp);
+}
+const afMore = name => { const n = agentLogs(name).length; return `<span class="af-more">View info, ${n} ${n === 1 ? 'log' : 'logs'}</span>`; };
+function openAgent(name, tab){
+  const a = FLOW_INFO[name]; if (!a) return;
+  if (openDrawer.agent !== name) openDrawer.tab = 'overview';
+  if (tab) openDrawer.tab = tab;
+  openDrawer.id = null; openDrawer.agent = name;
+  const T = openDrawer.tab || 'overview', live = LIVE.on && LIVE.d, M = flowModel(), disp = fname(name), comp = live ? disp : (a.logAs || name), L = live ? LIVE_INFO[name] : a;
+  const be = live ? LIVE.d.agents.long_lived.find(x => x.name === disp) : null, st = live ? null : S.agentStatus[comp], logs = agentLogs(name);
+  const isKb = name === 'Knowledge Base Agent', lessons = isKb ? M.lessons : [];
+  const active = name === 'Policy engine' ? M.pol : isKb && !live ? lessons.length > 0 : live ? !!(be && be.last_ts) : !!st;
+  const last = live ? (be && be.last_ts ? lt(be.last_ts) : logs[0] ? logs[0].ts : 'Not yet') : st ? st.t : logs[0] ? logs[0].ts : lessons.length ? 'After each outcome' : 'Not yet';
+  const lane = FLOW_LANES.find(l => l[5] === name), io = lane ? [lane[3], lane[7], fname('Risk and Correlation Agent')] : FLOW_IO[name];
+  const ev = l => `<li><i class="ad-pt lvl-${l.level}"></i><p>${l.msg}</p><small><span class="lvl lvl-${l.level}">${l.level}</span><code>${l.event}</code><span>${l.ts}</span>${l.f ? `<span>${l.f}</span>` : ''}</small></li>`;
+  const none = `<p class="ad-empty">No log entries from this agent ${live ? 'in the latest 500 backend entries' : 'in this run yet'}. They appear here as it acts.</p>`;
+  const facts = [['Access', L.access]].concat(live ? (be ? [['Latest action', escH(be.error || be.last_action)], ['Activity', `<span class="num">${be.ticks}</span> scheduled runs, <span class="num">${be.calls}</span> times consulted`]] : []) : [['Works with', a.tools.join(', ')]]);
+  const overview = `
+    <h3 class="ad-h">Where it sits in the flow</h3>
+    <div class="ad-io tone-${a.tone}"><div><small>Receives</small><b>${io[0]}</b></div><i></i><div class="me"><small>This agent</small><b>${disp}</b></div><i></i><div><small>Produces</small><b>${io[1]}</b></div></div>
+    <p class="ad-next">Hands over to <b>${io[2]}</b></p>
+    <h3 class="ad-h">What it can do in this workflow</h3><ul class="ad-can tone-${a.tone}">${L.can.map(c => `<li>${c}</li>`).join('')}</ul>
+    <h3 class="ad-h">What it cannot do</h3><p class="ad-not">${L.cannot}</p>
+    <dl class="ad-facts">${facts.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
+    ${lessons.length ? `<h3 class="ad-h">Patterns learned <span class="num">${lessons.length}</span></h3><ul class="ad-pats">${lessons.slice(0, 10).map(l => `<li><b>${l[0]}</b>${l[1][0].toUpperCase() + l[1].slice(1)}</li>`).join('')}</ul>` : ''}
+    <h3 class="ad-h">Latest activity ${logs.length > 3 ? `<button class="ad-link" data-atab="logs">See all ${logs.length}</button>` : ''}</h3>
+    ${logs.length ? `<ol class="ad-tl">${logs.slice(0, 3).map(ev).join('')}</ol>` : none}`;
+  const logTab = logs.length ? `<ol class="ad-tl">${logs.slice(0, 40).map(ev).join('')}</ol>
+    <button class="btn btn-ghost" style="margin-top:18px" data-agentlogs="${comp}">Open all ${logs.length} entries in Logs</button>` : none;
+  $('#drawer').innerHTML = `<button class="close" data-close>Close</button>
+    <div class="ad-hero tone-${a.tone}">
+      <span class="ad-ic">${icon(a.ic)}</span>
+      <div><h2>${disp}</h2><p><span class="pill tone-${a.tone}">${a.lane}</span><span class="ad-state ${active ? 'on' : ''}">${active ? 'Active' : 'Standing by'}</span>${live ? '<span class="tag">Live backend</span>' : ''}</p></div>
+      <p class="ad-does">${live ? (be ? escH(be.role) : L.does) : a.does}</p>
+    </div>
+    <div class="ad-stats"><div><strong class="num">${logs.length}</strong><small>Log entries</small></div><div><strong class="num sm">${last}</strong><small>Last acted</small></div>
+      <div>${isKb ? `<strong class="num">${lessons.length}</strong><small>Patterns learned</small>` : `<strong class="num">${L.can.length}</strong><small>Abilities</small>`}</div></div>
+    <div class="ad-tabs" role="tablist"><button role="tab" aria-selected="${T === 'overview'}" data-atab="overview">Overview</button><button role="tab" aria-selected="${T === 'logs'}" data-atab="logs">Logs <span class="num">${logs.length}</span></button></div>
+    <div role="tabpanel">${T === 'logs' ? logTab : overview}</div>`;
+  $('#drawer').classList.add('open');
+  document.querySelectorAll('.af [data-fagent]').forEach(n => n.classList.toggle('sel', n.dataset.fagent === name));
+}
+const fa = name => `data-fagent="${name}" tabindex="0" role="button" aria-label="${name}: open its log and what it can do"`;
+
+/* The flow is drawn from a model, so the same diagram works for the scripted run and for the live backend. */
+const FLOW_LANES = [
+  ['Behavioural baselining','blue','baseline','Cloud and identity logs','CloudTrail, Entra ID, GitHub audit log','Identity and Behaviour Agent','Compares activity with its baseline','Drift signal','Security anomaly','Baselines'],
+  ['Pre-attack prevention','green','prealert','Scanners and configuration','Trivy, AWS Config, Dependabot','Vulnerability and Exposure Agent','Finds flaws and open exposure','Exposure finding','Predictive risk','Exposure checks'],
+  ['Predictive threat intelligence','violet','intel','Threat feeds','CISA KEV, EPSS, leak and domain feeds','Threat Intelligence Agent','Matches feeds to your own assets','Targeting signal','Suspected targeting','Intel matching'],
+  ['Deception','amber','decoy','Decoys','Planted credentials, records and hosts','Deception sensor','Watches for any touch','Decoy touch','High-confidence signal','Decoy placement'],
+  ['Moving target defence','orange','moving','Rotation schedule','Credentials, images, addresses','Remediation Agent','Rotates, rebuilds and shifts','Stale attacker knowledge','Persistence removed','Rotation']];
+const LIVE_NAME = {'Deception sensor':'Deception Agent', 'Remediation Agent':'Hardening Agent', 'Risk and Correlation Agent':'Correlation Agent'};
+const fname = n => LIVE.on ? (LIVE_NAME[n] || n) : n;
+function flowModel(){
+  if (!(LIVE.on && LIVE.d)) {
+    const fixes = S.findings.filter(f => f.state === 'resolved').length, touched = S.decoys.filter(d => !d.ok).length, cases = has('F-1042') ? 1 : 0;
+    return {st: n => (S.agentStatus[n] || {}).t || '', corrN: openF().length, corrLabel:'open findings', polN: S.approvals.length, paused,
+      pol: S.feed.some(e => e.who === 'Policy engine') || S.approvals.length > 0 || Object.keys(S.decided).length > 0,
+      outs: [count('resolved'), count('predictive'), cases], lessons: kbLessons(),
+      src: [[fixes,'Verified fixes'],[cases,'Cases'],[touched,'Decoy touches'],[S.intel.length,'Threat signals']]};
+  }
+  const d = LIVE.d, ag = n => d.agents.long_lived.find(a => a.name === fname(n)), pend = pending(d).length;
+  const weak = d.findings.filter(f => WEAK.includes(f.kind)).length;
+  return {st: n => { const a = ag(n); return a && a.last_ts ? lt(a.last_ts) : ''; }, corrN: d.cases.filter(c => c.status !== 'closed').length, corrLabel:'open cases', polN: pend, paused: !d.health.autonomy,
+    pol: pend > 0 || d.events.some(e => e.agent === 'Policy engine'),
+    outs: [weak, d.findings.length - weak, d.cases.length], lessons: [...(d.kb || [])].reverse().map(p => ['New attack pattern', escH(p.summary) + ' (' + escH(p.case) + ')']),
+    src: [[d.cases.filter(c => c.status === 'closed' && c.verdict === 'true_positive').length,'Confirmed cases'],[d.alerts.filter(a => /decoy/i.test(a.reason || '')).length,'Decoy touches'],
+          [d.findings.length,'Proactive findings'],[d.findings.filter(f => f.kind === 'tuning').length,'Tuning proposals']]};
+}
 function agentFlow(){
-  const lanes = [
-    ['Behavioural baselining','blue','baseline','Cloud and identity logs','CloudTrail, Entra ID, GitHub audit log','Identity and Behaviour Agent','Compares activity with its baseline','Drift signal','Security anomaly','Baselines'],
-    ['Pre-attack prevention','green','prealert','Scanners and configuration','Trivy, AWS Config, Dependabot','Vulnerability and Exposure Agent','Finds flaws and open exposure','Exposure finding','Predictive risk','Exposure checks'],
-    ['Predictive threat intelligence','violet','intel','Threat feeds','CISA KEV, EPSS, leak and domain feeds','Threat Intelligence Agent','Matches feeds to your own assets','Targeting signal','Suspected targeting','Intel matching'],
-    ['Deception','amber','decoy','Decoys','Planted credentials, records and hosts','Deception sensor','Watches for any touch','Decoy touch','High-confidence signal','Decoy placement'],
-    ['Moving target defence','orange','moving','Rotation schedule','Credentials, images, addresses','Remediation Agent','Rotates, rebuilds and shifts','Stale attacker knowledge','Persistence removed','Rotation']];
-  const on = lanes.map(l => S.agentStatus[l[5]]);
-  const corr = S.agentStatus['Risk and Correlation Agent'];
-  const pol = S.feed.some(e => e.who === 'Policy engine') || S.approvals.length > 0 || Object.keys(S.decided).length > 0;
+  const M = flowModel(), lanes = FLOW_LANES, on = lanes.map(l => M.st(l[5])), corr = M.st('Risk and Correlation Agent'), pol = M.pol, sel = n => openDrawer.agent === n ? 'sel' : '';
   const laneHtml = lanes.map((l, i) => { const st = on[i];
     return `<div class="af-lane tone-${l[1]} ${st ? 'on' : ''}">
       <div class="af-cap"><span class="af-badge">${icon(l[2])}</span><b>${l[0]}</b></div>
       <div class="af-cell" title="${l[4]}"><b>${l[3]}</b></div><i class="af-arr"></i>
-      <div class="af-cell af-agent" title="${l[6]}"><b><span class="af-dot"></span>${l[5]}</b><small>${st ? 'Last acted ' + st.t : 'Standing by'}</small></div><i class="af-arr"></i>
+      <div class="af-cell af-agent ${sel(l[5])}" title="${l[6]}" ${fa(l[5])}><b><span class="af-dot"></span>${fname(l[5])}</b><small>${st ? 'Last acted ' + st : 'Standing by'}</small>${afMore(l[5])}</div><i class="af-arr"></i>
       <div class="af-cell"><b>${l[7]}</b><small>${l[8]}</small></div></div>`; }).join('');
   const curves = (ys, into, flags) => `<svg class="af-join" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true">${ys.map((y, i) => { const d = into ? `M0 ${y}C22 ${y} 18 50 40 50` : `M0 50C22 50 18 ${y} 40 ${y}`;
     return `<path d="${d}" class="${flags[i] ? 'on tone-' + flags[i] : ''}" vector-effect="non-scaling-stroke"/>`; }).join('')}</svg>`;
-  const resolved = count('resolved'), early = count('predictive'), cases = has('F-1042') ? 1 : 0;
+  const [resolved, early, cases] = M.outs, lessons = M.lessons, kb = lessons.length > 0;
   const out = (tone, n, name) => `<div class="af-outcome tone-${tone} ${n ? 'on' : ''}"><b>${name}</b><strong class="num">${n}</strong></div>`;
-  /* Knowledge Base Agent: every outcome becomes a stored pattern that is pushed back to the lanes */
-  const fixes = S.findings.filter(f => f.state === 'resolved'), touched = S.decoys.filter(d => !d.ok).length, intel = S.intel.length;
-  const lessons = (S.contained ? [['New attack pattern','the sequence in case F-1042, stored as a detection and a playbook']] : [])
-    .concat(touched ? [['New attack pattern','how the decoy was found and used']] : [])
-    .concat(S.intel.slice(0, 2).map(t => ['New threat signal', t.name]))
-    .concat(fixes.map(f => ['Fix that worked', f.title]));
-  const kb = lessons.length > 0, src = (n, name) => `<span class="${n ? 'on' : ''}">${name}<em class="num">${n}</em></span>`;
-  return `<div class="af" role="img" aria-label="Five lanes show how logs, scanners, threat feeds, decoys and rotation schedules flow through their agents into the correlation agent, the policy engine and three outcomes. Below them, the Knowledge Base Agent learns from every outcome and sends new attack patterns back to all five lanes.">
+  const src = (n, name) => `<span class="${n ? 'on' : ''}">${name}<em class="num">${n}</em></span>`;
+  return `<div class="af" role="group" aria-label="Five lanes show how logs, scanners, threat feeds, decoys and rotation schedules flow through their agents into the correlation agent, the policy engine and three outcomes. Below them, the Knowledge Base Agent learns from every outcome and sends new attack patterns back to all five lanes. Choose an agent to open its log.">
     <div class="af-head"><div class="af-headlanes"><span>Capability</span><span>Signal source</span><span></span><span>Agent</span><span></span><span>Output</span></div><span></span><span>Correlate</span><span></span><span>Decide</span><span></span><span>Outcome</span></div>
     <div class="af-body">
       <div class="af-lanes">${laneHtml}</div>
       ${curves([10,30,50,70,90], true, lanes.map((l, i) => on[i] ? l[1] : ''))}
-      <div class="af-hub ${corr ? 'on' : ''}" style="--hc:var(--s-predictive)" title="Joins signals that touch the same identity, asset or attack path"><span class="af-ic">${icon('paths')}</span><b>Risk and Correlation Agent</b><div class="af-stat"><strong class="num">${openF().length}</strong> open findings</div></div>
+      <div class="af-hub ${corr ? 'on' : ''} ${sel('Risk and Correlation Agent')}" style="--hc:var(--s-predictive)" ${fa('Risk and Correlation Agent')} title="Joins signals that touch the same identity, asset or attack path"><span class="af-ic">${icon('paths')}</span><b>${fname('Risk and Correlation Agent')}</b><div class="af-stat"><strong class="num">${M.corrN}</strong> ${M.corrLabel}</div>${afMore('Risk and Correlation Agent')}</div>
       <i class="af-arr af-hubarr ${corr ? 'on' : ''}"></i>
-      <div class="af-hub ${pol ? 'on' : ''}" style="--hc:var(--teal)" title="Bounded autonomy: acts alone only when the action is reversible"><span class="af-ic">${icon('bound')}</span><b>Policy engine</b><div class="af-stat"><strong class="num">${S.approvals.length}</strong> waiting for a person</div><div class="af-auto ${paused ? 'off' : ''}">Autonomy ${paused ? 'paused' : 'on'}</div></div>
+      <div class="af-hub ${pol ? 'on' : ''} ${sel('Policy engine')}" style="--hc:var(--teal)" ${fa('Policy engine')} title="Bounded autonomy: acts alone only when the action is reversible"><span class="af-ic">${icon('bound')}</span><b>Policy engine</b><div class="af-stat"><strong class="num">${M.polN}</strong> waiting for a person</div><div class="af-auto ${M.paused ? 'off' : ''}">Autonomy ${M.paused ? 'paused' : 'on'}</div>${afMore('Policy engine')}</div>
       ${curves([17,50,83], false, [resolved ? 'green' : '', early ? 'violet' : '', cases ? 'orange' : ''])}
       <div class="af-outs">${out('green', resolved, 'Fix before the attack')}${out('violet', early, 'Early warning')}${out('orange', cases, 'Open a case')}</div>
     </div>
     <div class="af-links"><i class="af-v up ${kb ? 'on' : ''}"></i><i class="af-v down ${kb ? 'on' : ''}"></i></div>
     <div class="af-loop tone-pink ${kb ? 'on' : ''}">
-      <div class="af-kb" title="Keeps the library of attack patterns, fixes and playbooks, and updates the other agents from it">
+      <div class="af-kb ${sel('Knowledge Base Agent')}" ${fa('Knowledge Base Agent')} title="Keeps the library of attack patterns, fixes and playbooks, and updates the other agents from it">
         <span class="af-badge">${icon('kb')}</span>
-        <div><b><span class="af-dot"></span>Knowledge Base Agent</b><small>Learns every new attack and every fix that worked, then teaches the five lanes above.</small></div>
+        <div><b><span class="af-dot"></span>Knowledge Base Agent</b><small>Learns every new attack and every fix that worked, then teaches the five lanes above.</small>${afMore('Knowledge Base Agent')}</div>
         <div class="af-kbn"><strong class="num">${lessons.length}</strong>patterns learned</div>
-        <div class="af-last">${kb ? `<span>Latest: ${lessons[0][0].toLowerCase()},</span> ${lessons[0][1]}` : '<span>Nothing learned in this run yet. The first outcome becomes the first pattern.</span>'}</div>
+        <div class="af-last">${kb ? `<span>Latest: ${lessons[0][0].toLowerCase()},</span> ${lessons[0][1]}` : '<span>Nothing learned yet. The first confirmed outcome becomes the first pattern.</span>'}</div>
         <div class="af-push">Updates${lanes.map(l => `<i class="tone-${l[1]}">${l[9]}</i>`).join('')}</div>
       </div>
       <div class="af-back"><span>New attack patterns and proven fixes flow back</span><i class="af-arr ${kb ? 'on' : ''}"></i></div>
-      <div class="af-src"><b>Learns from</b>${src(fixes.length, 'Verified fixes')}${src(cases, 'Cases')}${src(touched, 'Decoy touches')}${src(intel, 'Threat signals')}</div>
+      <div class="af-src"><b>Learns from</b>${M.src.map(s => src(s[0], s[1])).join('')}</div>
     </div>
-    <div class="af-legend"><span class="on">Active in this run</span><span>Not yet active</span><span class="lp">Learning loop</span><span class="af-note">Hover a box for detail. Counts update live.</span></div>
+    <div class="af-legend"><span class="on">Active</span><span>Not yet active</span><span class="lp">Learning loop</span><span class="af-note">Choose an agent to see its log and what it can do.</span></div>
   </div>`;
 }
 
@@ -1658,6 +1829,7 @@ async function livePoll(){
   try {
     const [health, agents, alerts, cases, findings, approvals, actions, events] = await Promise.all(['/api/health','/api/agents?limit=60','/api/alerts?limit=500','/api/cases?limit=500','/api/findings?limit=500','/api/approvals?limit=500','/api/actions?limit=500','/api/events?limit=500'].map(lget));
     const d = {health, agents, alerts, cases, findings, approvals, actions, events};
+    d.kb = (await lget('/api/knowledge').catch(() => ({patterns:[]}))).patterns || [];
     if (!LIVE.caseSel || !cases.some(c => c.id === LIVE.caseSel)) LIVE.caseSel = cases[0] ? cases[0].id : null;
     d.caseD = LIVE.caseSel ? await lget('/api/cases/' + encodeURIComponent(LIVE.caseSel)) : null;
     const sig = JSON.stringify(d, (k, v) => k === 'uptime_seconds' ? undefined : v), changed = sig !== LIVE.sig || !LIVE.ok;
@@ -1672,6 +1844,7 @@ function liveDraw(){
   const a = document.activeElement;
   if (a && a.closest && a.closest('#view') && /INPUT|SELECT/.test(a.tagName)) { if ($('#logBody')) $('#logBody').innerHTML = logRows(); badge(); return; }   /* do not redraw under someone typing */
   const y = window.scrollY; show(show.current || 'overview'); window.scrollTo(0, y);
+  if ($('#drawer').classList.contains('open') && openDrawer.agent) openAgent(openDrawer.agent);   /* keep the open agent's log current */
 }
 function liveStart(){ LIVE.on = true; stopSim(); closeDrawer(); if (appReplay) { appReplay.stop(); appReplay = null; } filter = 'all'; logLevel = 'all'; logQuery = ''; LIVE.sig = ''; LIVE.drawn = false; clearInterval(LIVE.timer); LIVE.timer = setInterval(livePoll, 4000); livePoll(); }
 function liveStop(){ LIVE.on = false; clearInterval(LIVE.timer); LIVE.timer = null; filter = 'open'; logLevel = 'all'; logQuery = ''; }
@@ -1761,7 +1934,8 @@ const LV = {
   prealert: lv('Preemptive cyber defence', 'What the proactive agents are doing before anything reaches the alert queue', d => {
     const pro = d.agents.long_lived.filter(a => a.mode === 'proactive'), on = d.health.autonomy;
     const bounds = [['Unknown actions are refused','An agent can only ask for an action the policy engine knows.'],['Some actions always need a person','Password reset, disabling an account, rebuilding a host, applying a patch, removing a role, suppressing a rule.'],['Critical assets always need a person','Named in the backend configuration.'],['Low confidence is not acted on','Below the configured confidence, the action waits for approval.'],['Hourly cap on automatic actions','Past the cap, every action waits for approval.']];
-    return `<div class="g"><div class="panel c12">${head('Proactive agents', pro.length + ' long-lived agents on the hub\'s schedule')}<ul class="rowlist">${pro.map(a => `<li><span>${escH(a.name)}<small>${escH(a.error || a.last_action)}${a.last_ts ? ', ' + lt(a.last_ts) : ''}</small></span><span class="${a.error ? 'warn' : 'ok'}">${a.error ? 'Error' : cap(a.status)}</span></li>`).join('')}</ul></div></div>
+    return `<div class="panel">${head('Agent flow','Fed by the running backend. Choose an agent to see its log and what it can do.')}<div class="flowwrap">${agentFlow()}</div></div>
+      <div class="g"><div class="panel c12">${head('Proactive agents', pro.length + ' long-lived agents on the hub\'s schedule')}<ul class="rowlist">${pro.map(a => `<li><span>${escH(a.name)}<small>${escH(a.error || a.last_action)}${a.last_ts ? ', ' + lt(a.last_ts) : ''}</small></span><span class="${a.error ? 'warn' : 'ok'}">${a.error ? 'Error' : cap(a.status)}</span></li>`).join('')}</ul></div></div>
       <div class="g"><div class="panel c12">${head('What they found', d.findings.length + ' findings','<button class="btn btn-ghost btn-sm" data-go="findings">All findings</button>')}${d.findings.length ? liveFindings(d.findings.slice(0, 8)) : empty('Nothing raised yet.')}</div></div>
       <div class="g"><div class="panel c12">${head(`<span class="tone-blue" style="display:inline-flex;vertical-align:-4px;margin-right:8px">${icon('bound')}</span>Bounded autonomy`,'The limits the policy engine enforces')}
         <ul class="rowlist">${bounds.map(b => `<li><span>${b[0]}<small>${b[1]}</small></span><span class="ok">Enforced</span></li>`).join('')}</ul>
@@ -1838,9 +2012,10 @@ function render(){
   else if (show.current === 'incidents' || show.current === 'onboarding') badge();   /* static history: no need to redraw on each simulation event */
   else show(show.current || 'overview');
   if ($('#drawer').classList.contains('open') && openDrawer.id) openDrawer(openDrawer.id);
+  else if ($('#drawer').classList.contains('open') && openDrawer.agent) openAgent(openDrawer.agent);   /* keep the agent's log current */
 }
 function openDrawer(id){
-  const f = S.findings.find(x => x.id === id); if (!f) return; openDrawer.id = id;
+  const f = S.findings.find(x => x.id === id); if (!f) return; openDrawer.id = id; openDrawer.agent = null;
   $('#drawer').innerHTML = `<button class="close" data-close>Close</button>${chipHtml(f)}<h2>${f.title}</h2>
     <dl><dt>Finding</dt><dd class="num">${f.id}, ${f.kind.toLowerCase()}</dd><dt>Affected</dt><dd>${f.asset}</dd><dt>Evidence</dt><dd>${f.evidence}</dd><dt>Sources</dt><dd>${f.sources}</dd><dt>Recommended action</dt><dd>${f.action}</dd></dl>
     <h3 class="dh">Patch pipeline</h3>${pipelineHtml(f, false)}
@@ -1848,7 +2023,7 @@ function openDrawer(id){
     ${f.view ? `<button class="btn" style="margin-top:24px" data-go="${f.view}">${f.view==='investigation'?'Open the investigation':'Open the attack path'}</button>` : ''}`;
   $('#drawer').classList.add('open');
 }
-function closeDrawer(){ $('#drawer').classList.remove('open'); openDrawer.id = null; }
+function closeDrawer(){ $('#drawer').classList.remove('open'); openDrawer.id = null; openDrawer.agent = null; document.querySelectorAll('.af .sel').forEach(n => n.classList.remove('sel')); }
 
 let heroReplay = null, autoStarted = false;
 function setMode(app){
@@ -1858,7 +2033,7 @@ function setMode(app){
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-open-app],[data-open-site],[data-view],[data-go],[data-f],[data-filter],[data-approve],[data-decline],[data-pause],[data-sim],[data-loglevel],[data-export],[data-theme-toggle],[data-inc],[data-isev],[data-ipage],[data-iexport],[data-obprov],[data-obnext],[data-obback],[data-obnew],[data-obresp],[data-obcopy],[data-path],[data-agent],[data-follow],[data-tenant],[data-case],[data-close]');
+  const t = e.target.closest('[data-open-app],[data-open-site],[data-view],[data-go],[data-f],[data-filter],[data-approve],[data-decline],[data-pause],[data-sim],[data-loglevel],[data-export],[data-theme-toggle],[data-inc],[data-isev],[data-ipage],[data-iexport],[data-obprov],[data-obnext],[data-obback],[data-obnew],[data-obresp],[data-obcopy],[data-path],[data-agent],[data-follow],[data-tenant],[data-case],[data-fagent],[data-agentlogs],[data-atab],[data-close]');
   if (!t) { if (!e.target.closest('#drawer')) closeDrawer(); return; }
   const d = t.dataset;
   if ('openApp' in d) { e.preventDefault(); history.replaceState(null,'','#console'); setMode(true); }
@@ -1866,6 +2041,9 @@ document.addEventListener('click', e => {
   else if (d.view || d.go) { closeDrawer(); show(d.view || d.go); window.scrollTo(0,0); }
   else if (d.f) { e.preventDefault(); openDrawer(d.f); }
   else if (d.case) { e.preventDefault(); liveOpenCase(d.case); }
+  else if (d.atab) openAgent(openDrawer.agent, d.atab);
+  else if (d.fagent) openAgent(d.fagent);
+  else if (d.agentlogs) { logQuery = d.agentlogs; logLevel = 'all'; closeDrawer(); show('logs'); window.scrollTo(0, 0); }
   else if (d.tenant) setTenant(d.tenant);
   else if (d.path) { pathSel = d.path; show('paths'); }
   else if (d.agent) { agentSel = d.agent; show('agents'); const n = document.querySelector('.mesh .nd.sel'); if (n && e.detail === 0) n.focus(); }
@@ -1903,6 +2081,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeDrawer();
   if (e.key === 'Enter' && e.target.matches('tr[data-f]')) openDrawer(e.target.dataset.f);
   if (e.key === 'Enter' && e.target.matches('tr[data-inc]')) openIncident(e.target.dataset.inc);
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-fagent]')) { e.preventDefault(); openAgent(e.target.dataset.fagent); const b = $('#drawer .close'); b && b.focus(); }
   if (e.key === 'Enter' && e.target.matches('tr[data-case]')) liveOpenCase(e.target.dataset.case);
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.mesh .nd')) { e.preventDefault(); agentSel = e.target.dataset.agent; show('agents'); const n = document.querySelector('.mesh .nd.sel'); n && n.focus(); }
 });

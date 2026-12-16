@@ -1,4 +1,4 @@
-"""The eleven long-lived agents. Each keeps memory in the store and is driven by the orchestrator."""
+"""The twelve long-lived agents. Each keeps memory in the store and is driven by the orchestrator."""
 import json
 import time
 import urllib.request
@@ -118,6 +118,42 @@ class DetectionLearningAgent(LongLived):
                 self.hub.finding(self, 'tuning', 'tuning:' + rule, f'Rule "{rule}" is mostly noise', 'low', {},
                                  f'{harmless} of {n} alerts were harmless. Proposal: ' + (said(v, n=600) if v else 'narrow the rule or add an exception.') + ' A person must review before any change.')
         self.note(f'Scored {len(stats)} detection rules')
+
+
+class KnowledgeBaseAgent(LongLived):
+    name = 'Knowledge Base Agent'
+    role = 'Stores every confirmed attack as a pattern when its case closes, and tells triage when a new alert matches one.'
+    interval = 90
+
+    def patterns(self):
+        return self.mem('patterns', [])
+
+    def match(self, alert):
+        """Known attack patterns that used the same detection rule as this alert."""
+        self.calls += 1
+        return [p for p in self.patterns() if alert['rule'] in p['rules']][-3:]
+
+    def tick(self):
+        pats = self.patterns()
+        known, new = {p['case'] for p in pats}, 0
+        for c in self.store.q("SELECT * FROM cases WHERE status='closed' AND verdict='true_positive' ORDER BY closed"):
+            if c['id'] in known:
+                continue
+            alerts = self.store.q('SELECT * FROM alerts WHERE case_id=? ORDER BY ts', (c['id'],))
+            acts = self.store.q('SELECT action, target, mode, result FROM actions WHERE case_id=? ORDER BY ts', (c['id'],))
+            rules, actions = sorted({a['rule'] for a in alerts}), sorted({a['action'] for a in acts})
+            p = dict(case=c['id'], ts=time.time(), title=c['title'], category=c['category'], severity=c['severity'], rules=rules, actions=actions,
+                     sources=sorted({a['source'] for a in alerts}), entity_kinds=sorted({k.split('_')[0] for k in c['entities']}),
+                     summary=f"{c['category'].capitalize()} attack seen through {', '.join(rules[:4])}; answered with {', '.join(actions) or 'no action'}.", detect='')
+            v = self.think(P.KNOWLEDGE_BASE, lambda: dict(case=c, alerts=[brief(a) for a in alerts], actions=acts), schema(pattern=STR, detect=STR), 'medium')
+            if v:
+                p['summary'], p['detect'] = said(v, 'pattern', 500), said(v, 'detect', 400)
+            pats.append(p)
+            new += 1
+            self.store.event('NOTICE', self.name, 'kb.pattern_learned', f"Learned a new attack pattern from {c['id']}: {p['summary']}", c['id'])
+        if new:
+            self.remember('patterns', pats[-500:])
+        self.note(f'{len(pats)} attack patterns in the knowledge base' + (f', {new} new' if new else ''))
 
 
 # ------------------------------------------------------------------ proactive

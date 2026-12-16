@@ -39,7 +39,7 @@ class Orchestrator:
         self.agents = {'fp': L.FalsePositiveAgent(self), 'corr': L.CorrelationAgent(self), 'learn': L.DetectionLearningAgent(self),
                        'assets': L.AssetTelemetryAgent(self), 'intel': L.ThreatIntelAgent(self), 'vuln': L.VulnExposureAgent(self),
                        'behaviour': L.IdentityBehaviourAgent(self), 'paths': L.AttackPathAgent(self), 'deception': L.DeceptionAgent(self),
-                       'hardening': L.HardeningAgent(self), 'hunts': L.HuntPlannerAgent(self)}
+                       'hardening': L.HardeningAgent(self), 'hunts': L.HuntPlannerAgent(self), 'kb': L.KnowledgeBaseAgent(self)}
         now = time.time()
         for i, (k, a) in enumerate(self.agents.items()):
             a.next_tick = now + (0 if k == 'intel' else 8 + 3 * i)   # intel first, so lookups have data
@@ -174,7 +174,7 @@ class Orchestrator:
             if v.get('real') is False:
                 ag['fp'].learn(a, True)
                 return self._close_alert(a, 'closed', 'benign', 0.95, v['summary'])
-        t = self.spawn(S.TriageAgent, None, alert=a, fp=fp, decoy=decoy, deviations=deviations)
+        t = self.spawn(S.TriageAgent, None, alert=a, fp=fp, decoy=decoy, deviations=deviations, known=ag['kb'].match(a))
         if t.get('skipped'):
             return self._close_alert(a, 'needs_review', None, None, 'Triage did not complete: ' + t['summary'])
         if t['verdict'] == 'benign':

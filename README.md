@@ -1,6 +1,6 @@
 # Forewarn: autonomous, predictive SOC
 
-A hub-and-spoke multi-agent security operations centre: one orchestrator, eleven long-lived agents
+A hub-and-spoke multi-agent security operations centre: one orchestrator, twelve long-lived agents
 with memory, and nine short-lived agent types created per job. A fixed-rule policy engine decides
 what may be done, and every response action is a dry run until a handler is registered.
 

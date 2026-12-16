@@ -75,7 +75,8 @@ class TriageAgent(ShortLived):
         rel = related_alerts(self.store, e, time.time() - DAY, a['id'])
         enrich = dict(decoy=self.ctx.get('decoy'), false_positive=self.ctx.get('fp'), deviations=self.ctx.get('deviations', []),
                       exploited_cves=kev, address_history=ip, related_alerts_24h=len(rel),
-                      related_malicious=sum(r['verdict'] == 'true_positive' for r in rel))
+                      related_malicious=sum(r['verdict'] == 'true_positive' for r in rel),
+                      known_attack_patterns=[dict(case=p['case'], summary=p['summary']) for p in self.ctx.get('known', [])])
         v = hub.llm.ask(P.TRIAGE, dict(alert={k: a[k] for k in ('source', 'rule', 'severity', 'category', 'title', 'description', 'entities')}, enrichment=enrich),
                         VERDICT_SCHEMA, self.name)
         by = 'model'
@@ -97,6 +98,8 @@ class TriageAgent(ShortLived):
             score += 0.15; why.append(f"{en['related_alerts_24h']} related alerts in 24 hours")
         if en['related_malicious']:
             score += 0.15; why.append('a related alert was confirmed malicious')
+        if en.get('known_attack_patterns'):
+            score += 0.15; why.append(f"the same rule fired in a confirmed attack ({en['known_attack_patterns'][-1]['case']})")
         if en['exploited_cves']:
             score += 0.2; why.append(f"{en['exploited_cves'][0]['cve']} is being exploited in the wild")
         fp = (en['false_positive'] or {}).get('score', 0)

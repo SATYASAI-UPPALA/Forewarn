@@ -1,6 +1,6 @@
 """Every system prompt the agents send to Claude, in one place.
 
-All twenty agents have a prompt. Each call sends GUARD followed by that agent's prompt as the
+Every agent has a prompt. Each call sends GUARD followed by that agent's prompt as the
 system prompt, and the evidence as JSON inside <data> tags as the user message. The reply is
 constrained to a JSON schema defined next to the agent's code.
 
@@ -198,6 +198,16 @@ HUNT_PLANNER = (
     'answer -1 and the hunts will simply rotate. Return the index and the reason in one sentence.'
 )
 
+KNOWLEDGE_BASE = (
+    'You are the Knowledge Base Agent. A case has closed as a confirmed attack. You receive the case, '
+    'its alerts in order and the actions that were taken. '
+    'Write it up as a reusable attack pattern so the next occurrence is recognised sooner. In '
+    '"pattern", describe in two or three sentences how the attack unfolded in general terms: the '
+    'way in, the steps and the goal, without the specific names of users, hosts or addresses, which '
+    'will be different next time. In "detect", say in one or two sentences which early signal would '
+    'have caught it soonest. Use only what the case shows.'
+)
+
 # ---------------------------------------------------------------- the remaining short-lived agents
 
 INFRA_VALIDATION = (
@@ -243,6 +253,7 @@ VERIFICATION = (
 
 BY_AGENT.update({
     'False Positive Agent': FALSE_POSITIVE,
+    'Knowledge Base Agent': KNOWLEDGE_BASE,
     'Detection and Learning Agent': DETECTION,
     'Asset and Telemetry Agent': TELEMETRY,
     'Threat Intelligence Agent': INTEL,
