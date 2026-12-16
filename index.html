@@ -531,7 +531,7 @@ pre.code{background:var(--panel-3);border:1px solid var(--line);border-radius:8p
     <header class="site-nav">
       <a class="brand" href="#top" aria-label="Forewarn home"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>Forewarn</a>
       <nav class="links" aria-label="Sections">
-        <a href="#before">Before the alert</a>
+        <a href="#before">Preemptive cyber defence</a>
         <a href="#loops">How it works</a>
         <button class="theme-btn" data-theme-toggle></button>
         <a class="btn btn-sm" href="#console" data-open-app>Open the console</a>
@@ -850,8 +850,8 @@ const VIEW_FN = {overview:'monitor', live:'detect', findings:'detect', incidents
 const fnKey = () => `<div class="fnkey"><b>Colour key</b>${Object.values(FN).map(f => `<span style="--c:${f[1]}">${f[0]}</span>`).join('')}</div>`;
 const CAT_C = {Identity:'var(--s-predictive)', Cloud:'var(--blue)', Workload:'var(--teal)', Endpoint:'var(--s-anomaly)', Network:'var(--s-suspected)', Code:'var(--pink)', Email:'var(--dim)', Data:'var(--s-resolved)', Deception:'var(--s-confirmed)'};
 const PIPE_C = ['var(--s-anomaly)','var(--s-predictive)','var(--s-suspected)','var(--s-suspected)','var(--teal)','var(--s-resolved)','var(--s-resolved)','var(--pink)'];
-const NAV = [['Operate'],['overview','Overview'],['live','Live operations'],['findings','Findings'],['incidents','Incidents'],['investigation','Investigation'],['patching','Patching'],
-  ['Prevent'],['prealert','Before the alert'],['paths','Attack paths'],['Govern'],['agents','Agents'],['approvals','Approvals'],['logs','Logs'],['Set up'],['onboarding','Cloud onboarding']];
+const NAV = [['Operate'],['prealert','Preemptive cyber defence'],['overview','Overview'],['live','Live operations'],['findings','Findings'],['incidents','Incidents'],['investigation','Investigation'],['patching','Patching'],
+  ['Prevent'],['paths','Attack paths'],['Govern'],['agents','Agents'],['approvals','Approvals'],['logs','Logs'],['Set up'],['onboarding','Cloud onboarding']];
 $('#nav').innerHTML = NAV.map(n => n.length === 1 ? `<div class="group">${n[0]}</div>` :
   `<button class="nav" data-view="${n[0]}" style="--fx:${FN[VIEW_FN[n[0]]][1]}" title="${n[1]}: ${FN[VIEW_FN[n[0]]][0].toLowerCase()}">${icon(n[0])}<span>${n[1]}</span>${n[0]==='approvals' ? '<span class="count num" id="navCount" hidden></span>' : ''}</button>`).join('');
 const CAPS = [['baseline','blue','Behavioural baselining','Learns what normal looks like for every identity, workload and service account, and catches slow drift that no rule describes.'],
@@ -1210,7 +1210,7 @@ function agentLanes(sel){
     <div class="legend ag-legend">${PHASES.map(p => `<span style="--c:${TONE_VAR[TONE[p[0]]]}" class="l-dot">${p[0]}</span>`).join('')}</div>`;
 }
 
-/* ---------- Agent flow diagram (Before the alert) ---------- */
+/* ---------- Agent flow diagram (Preemptive cyber defence) ---------- */
 function agentFlow(){
   const lanes = [
     ['Behavioural baselining','blue','baseline','Cloud and identity logs','CloudTrail, Entra ID, GitHub audit log','Identity and Behaviour Agent','Compares activity with its baseline','Drift signal','Security anomaly'],
@@ -1338,7 +1338,7 @@ const views = {
   live:{title:'Live operations', sub:'Every event in the simulation, newest first', render(){
     return `<div class="panel">${head('Event stream', `${S.feed.length} of ${SCRIPT.length} scripted events`)}${S.feed.length ? feedHtml(S.feed) : empty('No events yet. Start the simulation to watch three days of operations play out.')}</div>`;
   }},
-  prealert:{title:'Before the alert', sub:'Work done before anything reaches the alert queue', render(){
+  prealert:{title:'Preemptive cyber defence', sub:'Work done before anything reaches the alert queue', render(){
     const bounds = [['Reversible actions only','An agent acts alone only when the action can be undone.'],['Capped blast radius','One workload per case can be isolated without a person.'],['Time box','An autonomous action is confirmed by a person or rolled back.'],['Budget per created agent','Read-only, with a limit on time, tool calls and depth.'],['No self-modification','Agents cannot change their permissions or the policy.']];
     const bad = l => l.filter(r => !r.ok).length;
     const card = (ic, tone, title, sub, list, emptyMsg) => `<div class="panel c6">${head(`<span class="tone-${tone}" style="display:inline-flex;vertical-align:-4px;margin-right:8px">${icon(ic)}</span>${title}`, '', bad(list) ? `<span class="pill tone-orange">${bad(list)} need attention</span>` : '<span class="pill tone-green">All clear</span>')}<p style="color:var(--muted);font-size:13px;margin:-6px 0 8px">${sub}</p>${list.length ? `<ul class="rowlist">${rowsHtml(list)}</ul>` : empty(emptyMsg)}</div>`;
@@ -1696,7 +1696,7 @@ const LV = {
       <div class="g"><div class="panel c12">${head('Response actions','Every action passed the policy engine first')}${D.actions.length ? liveActions(D.actions) : empty('No action has been taken on this case.')}</div></div>
       <div class="g"><div class="panel c12">${head('Case log', D.events.length + ' entries, oldest first')}<div class="logwrap"><table class="logs"><thead><tr><th>Time</th><th>Level</th><th>Agent</th><th>Event</th><th>Message</th></tr></thead><tbody>${D.events.map(l => `<tr><td class="num">${lt(l.ts)}</td><td><span class="lvl lvl-${escH(l.level)}">${escH(l.level)}</span></td><td>${escH(l.agent)}</td><td><span class="tag">${escH(l.event)}</span></td><td>${escH(l.message)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
   }),
-  prealert: lv('Before the alert', 'What the proactive agents are doing before anything reaches the alert queue', d => {
+  prealert: lv('Preemptive cyber defence', 'What the proactive agents are doing before anything reaches the alert queue', d => {
     const pro = d.agents.long_lived.filter(a => a.mode === 'proactive'), on = d.health.autonomy;
     const bounds = [['Unknown actions are refused','An agent can only ask for an action the policy engine knows.'],['Some actions always need a person','Password reset, disabling an account, rebuilding a host, applying a patch, removing a role, suppressing a rule.'],['Critical assets always need a person','Named in the backend configuration.'],['Low confidence is not acted on','Below the configured confidence, the action waits for approval.'],['Hourly cap on automatic actions','Past the cap, every action waits for approval.']];
     return `<div class="g"><div class="panel c12">${head('Proactive agents', pro.length + ' long-lived agents on the hub\'s schedule')}<ul class="rowlist">${pro.map(a => `<li><span>${escH(a.name)}<small>${escH(a.error || a.last_action)}${a.last_ts ? ', ' + lt(a.last_ts) : ''}</small></span><span class="${a.error ? 'warn' : 'ok'}">${a.error ? 'Error' : cap(a.status)}</span></li>`).join('')}</ul></div></div>
