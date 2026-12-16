@@ -268,55 +268,97 @@ tbody tr.click:hover td{background:var(--panel-2)}
 .lg-Critical::before{background:var(--s-confirmed)} .lg-High::before{background:var(--s-suspected)} .lg-Medium::before{background:var(--s-anomaly)} .lg-Low::before{background:var(--blue);opacity:.6}
 .bars.wide .bar{grid-template-columns:86px 1fr 34px}
 .flowwrap{container-type:inline-size}
-.af{--cols:minmax(0,1fr) 30px 132px 22px 132px 30px 168px;--lane:minmax(0,1.05fr) minmax(0,1fr) 14px minmax(0,1.25fr) 14px minmax(0,1fr)}
-.af-head{display:grid;grid-template-columns:var(--cols);font-size:12px;font-weight:600;color:var(--muted);padding-bottom:8px}
-.af-headlanes{display:grid;grid-template-columns:var(--lane);gap:8px;padding:0 12px 0 16px}
+.af{--cols:minmax(0,1fr) 30px 132px 24px 132px 30px 168px;--lane:minmax(0,1.45fr) minmax(0,.9fr) 20px minmax(0,1.25fr) 20px minmax(0,.95fr)}
+.af-badge .ic,.af-ic .ic{color:inherit}
+.af-head{display:grid;grid-template-columns:var(--cols);font-size:12px;font-weight:600;color:var(--muted);padding-bottom:10px}
+.af-head>span{text-align:center}
+.af-headlanes{display:grid;grid-template-columns:var(--lane);gap:8px;padding:0 14px}
 .af-body{display:grid;grid-template-columns:var(--cols);align-items:stretch}
-.af-lanes{display:grid;grid-template-rows:repeat(5,1fr);gap:8px}
-.af-lane{display:grid;grid-template-columns:var(--lane);gap:8px;align-items:center;background:var(--panel-2);border:1px solid var(--line-2);border-left:4px solid color-mix(in srgb,currentColor 45%,var(--line-2));border-radius:8px;padding:7px 12px;min-height:52px}
-.af-lane.on{border-color:color-mix(in srgb,currentColor 60%,transparent);border-left-color:currentColor;background:color-mix(in srgb,currentColor 11%,var(--panel-2))}
-.af-cap{display:flex;align-items:center;gap:8px;min-width:0}
-.af-cap b{font-size:13px;font-weight:600;line-height:1.25;color:var(--text)}
-.af-lane.on .af-cap b{color:currentColor}
+.af-lanes{display:grid;grid-template-rows:repeat(5,1fr);gap:10px}
+.af-lane{display:grid;grid-template-columns:var(--lane);gap:8px;align-items:center;border:1px solid var(--line-2);border-radius:14px;padding:9px 14px;min-height:60px;
+  background:linear-gradient(90deg,color-mix(in srgb,currentColor 7%,var(--panel-2)),var(--panel-2) 46%);transition:border-color .3s,box-shadow .3s,background .3s}
+.af-lane.on{border-color:color-mix(in srgb,currentColor 55%,transparent);background:linear-gradient(90deg,color-mix(in srgb,currentColor 20%,var(--panel-2)),color-mix(in srgb,currentColor 5%,var(--panel-2)) 60%);box-shadow:0 10px 26px -18px currentColor}
+.af-cap{display:flex;align-items:center;gap:10px;min-width:0}
+.af-badge{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,currentColor 14%,transparent);border:1px solid color-mix(in srgb,currentColor 28%,transparent)}
+.af-lane.on .af-badge,.af-loop.on .af-badge{background:currentColor;border-color:currentColor}
+.af-lane.on .af-badge .ic,.af-loop.on .af-badge .ic{color:var(--bg)}
+.af-cap b{font-size:13px;font-weight:600;line-height:1.25;color:var(--text);min-width:0;overflow-wrap:anywhere}
 .af-cell{min-width:0}
 .af-cell b{display:block;font-size:13px;font-weight:600;color:var(--text);line-height:1.25}
-.af-cell small{display:block;font-size:12px;color:var(--muted);line-height:1.3;margin-top:1px}
+.af-cell small{display:block;font-size:12px;color:var(--muted);line-height:1.3;margin-top:2px}
 .af-lane:not(.on) .af-cell b{font-weight:500}
-.af-chev{width:8px;height:8px;border-top:2px solid var(--line-2);border-right:2px solid var(--line-2);transform:rotate(45deg);justify-self:center;align-self:center}
-.af-lane.on .af-chev{border-color:currentColor}
-.af-chev.on{border-color:var(--blue)}
+.af-agent{background:color-mix(in srgb,var(--panel-3) 70%,transparent);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.af-lane.on .af-agent{border-color:color-mix(in srgb,currentColor 40%,transparent)}
+.af-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line-2);margin-right:7px;vertical-align:1px}
+.on .af-dot{background:currentColor;box-shadow:0 0 0 0 currentColor;animation:afpulse 2s ease-out infinite}
+@keyframes afpulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+/* arrow between two cells: a line that ends in a head, and moves when its lane is active */
+.af-arr{position:relative;height:2px;border-radius:2px;background:var(--line-2);align-self:center}
+.af-arr::after{content:"";position:absolute;right:-1px;top:50%;width:6px;height:6px;border-top:2px solid var(--line-2);border-right:2px solid var(--line-2);transform:translateY(-50%) rotate(45deg)}
+.af-lane.on .af-arr,.af-arr.on{background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px);background-size:18px 2px;animation:afrun .7s linear infinite}
+.af-lane.on .af-arr::after,.af-arr.on::after{border-color:currentColor}
+@keyframes afrun{to{background-position:18px 0}}
 .af-join{width:100%;height:100%;display:block}
 .af-join path{fill:none;stroke:var(--line-2);stroke-width:1.5}
 .af-join path.on{stroke:currentColor;stroke-width:2.5;stroke-dasharray:6 5;animation:flow 1.1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-22}}
-.af-ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--panel-3);color:var(--muted)}
-.af-hub{align-self:center;background:var(--panel-2);border:1.5px solid var(--line-2);border-radius:10px;padding:12px 10px;text-align:center}
-.af-hub .af-ic{margin:0 auto 8px}
+.af-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--panel-3);color:var(--muted)}
+.af-hub{align-self:center;background:var(--panel-2);border:1px solid var(--line-2);border-radius:16px;padding:16px 12px;text-align:center;color:var(--hc);transition:border-color .3s,box-shadow .3s}
+.af-hub .af-ic{margin:0 auto 10px}
 .af-hub b{display:block;font-size:13px;font-weight:600;color:var(--text);line-height:1.25}
-.af-stat{margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2);font-size:12px;color:var(--muted)}
-.af-stat strong{font-size:20px;font-weight:600;color:var(--text);display:block;line-height:1.1}
-.af-auto{margin-top:8px;font-size:12px;font-weight:600;color:var(--s-resolved)} .af-auto.off{color:var(--s-suspected)}
-.af-hub.on{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--panel-2))}
-.af-hub.on .af-ic{background:color-mix(in srgb,var(--blue) 22%,transparent);color:var(--blue)}
-.af-outs{display:grid;grid-template-rows:repeat(3,1fr);align-items:center}
-.af-outcome{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel-2);border:1px solid var(--line-2);border-left:4px solid color-mix(in srgb,currentColor 45%,var(--line-2));border-radius:8px;padding:10px 12px}
+.af-stat{margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2);font-size:12px;color:var(--muted)}
+.af-stat strong{font-size:24px;font-weight:600;color:var(--text);display:block;line-height:1.1}
+.af-auto{margin-top:10px;display:inline-block;font-size:12px;font-weight:600;color:var(--s-resolved);background:color-mix(in srgb,currentColor 13%,transparent);border-radius:999px;padding:2px 10px} .af-auto.off{color:var(--s-suspected)}
+.af-hub.on{border-color:color-mix(in srgb,var(--hc) 70%,transparent);background:radial-gradient(120% 70% at 50% 0,color-mix(in srgb,var(--hc) 24%,var(--panel-2)),var(--panel-2) 75%);box-shadow:0 0 0 4px color-mix(in srgb,var(--hc) 11%,transparent),0 14px 30px -20px var(--hc)}
+.af-hub.on .af-ic{background:var(--hc);color:var(--bg)}
+.af-hubarr{color:var(--line-2);align-self:center}.af-hubarr.on{color:var(--blue)}
+.af-outs{display:grid;grid-template-rows:repeat(3,1fr);align-items:center;gap:10px}
+.af-outcome{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:14px;padding:11px 12px 11px 14px;transition:border-color .3s,background .3s}
 .af-outcome b{font-size:13px;font-weight:600;color:var(--text);line-height:1.25}
-.af-outcome strong{font-size:20px;font-weight:600;color:var(--muted)}
-.af-outcome.on{border-color:color-mix(in srgb,currentColor 60%,transparent);border-left-color:currentColor;background:color-mix(in srgb,currentColor 11%,var(--panel-2))}
-.af-outcome.on strong{color:currentColor}
-.af-legend{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--muted)}
+.af-outcome strong{font-size:17px;font-weight:600;color:var(--muted);min-width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--panel-3)}
+.af-outcome.on{border-color:color-mix(in srgb,currentColor 55%,transparent);background:linear-gradient(270deg,color-mix(in srgb,currentColor 18%,var(--panel-2)),var(--panel-2) 75%);box-shadow:0 10px 26px -18px currentColor}
+.af-outcome.on strong{background:color-mix(in srgb,currentColor 24%,transparent);color:currentColor}
+/* the learning loop: outcomes flow back through the Knowledge Base Agent to every lane */
+.af-links{display:grid;grid-template-columns:var(--cols);height:26px}
+.af-v{grid-column:1;justify-self:center;position:relative;width:2px;height:100%;background:var(--line-2)}
+.af-v.down{grid-column:7}
+.af-v::after{content:"";position:absolute;left:50%;width:6px;height:6px;border-top:2px solid var(--line-2);border-right:2px solid var(--line-2)}
+.af-v.up::after{top:-1px;transform:translateX(-50%) rotate(-45deg)}.af-v.down::after{bottom:-1px;transform:translateX(-50%) rotate(135deg)}
+.af-v.on{background:repeating-linear-gradient(180deg,var(--pink) 0 5px,transparent 5px 9px);background-size:2px 18px;animation:afup .7s linear infinite}
+.af-v.down.on{animation-direction:reverse}.af-v.on::after{border-color:var(--pink)}
+@keyframes afup{to{background-position:0 -18px}}
+.af-loop{display:grid;grid-template-columns:var(--cols);align-items:stretch;border:1px dashed var(--line-2);border-radius:18px;padding:12px;background:color-mix(in srgb,var(--pink) 4%,transparent);transition:border-color .3s}
+.af-loop.on{border-color:color-mix(in srgb,var(--pink) 50%,transparent);background:color-mix(in srgb,var(--pink) 8%,transparent)}
+.af-kb{grid-column:1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;align-items:center;background:var(--panel-2);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px}
+.af-loop.on .af-kb{border-color:color-mix(in srgb,var(--pink) 55%,transparent);box-shadow:0 12px 28px -20px var(--pink)}
+.af-kb b{font-size:14px;font-weight:600;color:var(--text)}
+.af-kb small{display:block;font-size:12px;color:var(--muted);line-height:1.35}
+.af-kbn{text-align:center;font-size:12px;color:var(--muted);line-height:1.2}.af-kbn strong{display:block;font-size:24px;font-weight:600;color:var(--text)}
+.af-loop.on .af-kbn strong{color:var(--pink)}
+.af-last{grid-column:1/-1;font-size:12.5px;color:var(--text);border-top:1px solid var(--line);padding-top:8px}.af-last span{color:var(--muted)}
+.af-push{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.af-push i{font-style:normal;font-weight:500;border-radius:999px;padding:2px 9px;background:color-mix(in srgb,currentColor 12%,transparent);border:1px solid color-mix(in srgb,currentColor 26%,transparent)}
+.af-back{grid-column:2/7;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 14px;text-align:center;font-size:12px;color:var(--muted)}
+.af-back .af-arr{transform:scaleX(-1);width:100%}
+.af-loop.on .af-back{color:var(--text)}.af-loop.on .af-back .af-arr{color:var(--pink)}
+.af-src{grid-column:7;display:grid;gap:5px;align-content:center;font-size:12px;color:var(--muted)}
+.af-src b{font-size:12px;font-weight:600;color:var(--muted)}
+.af-src span{display:flex;justify-content:space-between;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:4px 10px;color:var(--text)}
+.af-src span em{font-style:normal;font-weight:600;color:var(--muted)}.af-src span.on em{color:var(--pink)}
+.af-legend{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--muted)}
 .af-legend span::before{content:"";display:inline-block;width:18px;height:4px;border-radius:2px;background:var(--line-2);margin-right:8px;vertical-align:middle}
-.af-legend span.on::before{background:var(--blue)}
+.af-legend span.on::before{background:var(--blue)}.af-legend span.lp::before{background:var(--pink)}
 .af-legend .af-note{margin-left:auto} .af-legend .af-note::before{display:none}
 @container (max-width:900px){
-  .af-head{display:none}
-  .af-body{grid-template-columns:1fr 22px 1fr;gap:10px 0}
+  .af-head,.af-links{display:none}
+  .af-body{grid-template-columns:1fr 26px 1fr;gap:10px 0}
   .af-lanes{grid-column:1/-1} .af-join{display:none} .af-outs{grid-column:1/-1;grid-template-rows:none;grid-template-columns:repeat(3,1fr);gap:8px}
   .af-hub{align-self:stretch}
+  .af-loop{grid-template-columns:1fr;gap:10px;margin-top:12px}.af-kb,.af-back,.af-src{grid-column:1}.af-back{padding:4px 0}
 }
 @container (max-width:620px){
-  .af-lane{grid-template-columns:1fr 1fr 1fr;row-gap:4px} .af-lane .af-chev{display:none} .af-cap{grid-column:1/-1}
-  .af-outs{grid-template-columns:1fr}
+  .af-lane{grid-template-columns:1fr 1fr 1fr;row-gap:6px} .af-lane .af-arr{display:none} .af-cap{grid-column:1/-1}
+  .af-outs{grid-template-columns:1fr} .af-kb{grid-template-columns:auto minmax(0,1fr)}.af-kbn{grid-column:1/-1;text-align:left}
 }
 .pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;counter-reset:p}
 .pipe div{counter-increment:p;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px 12px 44px;position:relative}
@@ -840,6 +882,7 @@ const ICONS = {
   agents:'M7 8h10v9H7zM12 4v4M4 12h3M17 12h3M10 12h.01M14 12h.01M9 20h6',
   approvals:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6',
   baseline:'M3 17l5-5 4 3 8-9M3 21h18', intel:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  kb:'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v14H6.5A1.5 1.5 0 0 0 5 18.5v-14zM5 18.5A1.5 1.5 0 0 0 6.5 20H19M9 7.5h6M9 11h4',
   decoy:'M12 3a4 4 0 0 0-4 4v3H6v10h12V10h-2V7a4 4 0 0 0-4-4zM12 14v3', moving:'M4 12a8 8 0 0 1 14-5l2-2v6h-6l2-2a5 5 0 0 0-9 3M20 12a8 8 0 0 1-14 5l-2 2v-6h6l-2 2a5 5 0 0 0 9-3',
   bound:'M5 5h14v14H5zM9 12h6', patching:'M14 5a4.5 4.5 0 0 0 5 6l-8 8a2.1 2.1 0 0 1-3-3l8-8a4.5 4.5 0 0 0-2-3z', logs:'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7', incidents:'M12 3l9 16H3zM12 10v4M12 17h.01', onboarding:'M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.6a4.2 4.2 0 0 1-.6 8.4z', lock:'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v10H5z'
 };
@@ -1213,36 +1256,55 @@ function agentLanes(sel){
 /* ---------- Agent flow diagram (Preemptive cyber defence) ---------- */
 function agentFlow(){
   const lanes = [
-    ['Behavioural baselining','blue','baseline','Cloud and identity logs','CloudTrail, Entra ID, GitHub audit log','Identity and Behaviour Agent','Compares activity with its baseline','Drift signal','Security anomaly'],
-    ['Pre-attack prevention','green','prealert','Scanners and configuration','Trivy, AWS Config, Dependabot','Vulnerability and Exposure Agent','Finds flaws and open exposure','Exposure finding','Predictive risk'],
-    ['Predictive threat intelligence','violet','intel','Threat feeds','CISA KEV, EPSS, leak and domain feeds','Threat Intelligence Agent','Matches feeds to your own assets','Targeting signal','Suspected targeting'],
-    ['Deception','amber','decoy','Decoys','Planted credentials, records and hosts','Deception sensor','Watches for any touch','Decoy touch','High-confidence signal'],
-    ['Moving target defence','orange','moving','Rotation schedule','Credentials, images, addresses','Remediation Agent','Rotates, rebuilds and shifts','Stale attacker knowledge','Persistence removed']];
+    ['Behavioural baselining','blue','baseline','Cloud and identity logs','CloudTrail, Entra ID, GitHub audit log','Identity and Behaviour Agent','Compares activity with its baseline','Drift signal','Security anomaly','Baselines'],
+    ['Pre-attack prevention','green','prealert','Scanners and configuration','Trivy, AWS Config, Dependabot','Vulnerability and Exposure Agent','Finds flaws and open exposure','Exposure finding','Predictive risk','Exposure checks'],
+    ['Predictive threat intelligence','violet','intel','Threat feeds','CISA KEV, EPSS, leak and domain feeds','Threat Intelligence Agent','Matches feeds to your own assets','Targeting signal','Suspected targeting','Intel matching'],
+    ['Deception','amber','decoy','Decoys','Planted credentials, records and hosts','Deception sensor','Watches for any touch','Decoy touch','High-confidence signal','Decoy placement'],
+    ['Moving target defence','orange','moving','Rotation schedule','Credentials, images, addresses','Remediation Agent','Rotates, rebuilds and shifts','Stale attacker knowledge','Persistence removed','Rotation']];
   const on = lanes.map(l => S.agentStatus[l[5]]);
   const corr = S.agentStatus['Risk and Correlation Agent'];
   const pol = S.feed.some(e => e.who === 'Policy engine') || S.approvals.length > 0 || Object.keys(S.decided).length > 0;
   const laneHtml = lanes.map((l, i) => { const st = on[i];
     return `<div class="af-lane tone-${l[1]} ${st ? 'on' : ''}">
-      <div class="af-cap">${icon(l[2])}<b>${l[0]}</b></div>
-      <div class="af-cell" title="${l[4]}"><b>${l[3]}</b></div><i class="af-chev"></i>
-      <div class="af-cell" title="${l[6]}"><b>${l[5]}</b><small>${st ? 'Last acted ' + st.t : 'Standing by'}</small></div><i class="af-chev"></i>
+      <div class="af-cap"><span class="af-badge">${icon(l[2])}</span><b>${l[0]}</b></div>
+      <div class="af-cell" title="${l[4]}"><b>${l[3]}</b></div><i class="af-arr"></i>
+      <div class="af-cell af-agent" title="${l[6]}"><b><span class="af-dot"></span>${l[5]}</b><small>${st ? 'Last acted ' + st.t : 'Standing by'}</small></div><i class="af-arr"></i>
       <div class="af-cell"><b>${l[7]}</b><small>${l[8]}</small></div></div>`; }).join('');
   const curves = (ys, into, flags) => `<svg class="af-join" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true">${ys.map((y, i) => { const d = into ? `M0 ${y}C22 ${y} 18 50 40 50` : `M0 50C22 50 18 ${y} 40 ${y}`;
     return `<path d="${d}" class="${flags[i] ? 'on tone-' + flags[i] : ''}" vector-effect="non-scaling-stroke"/>`; }).join('')}</svg>`;
   const resolved = count('resolved'), early = count('predictive'), cases = has('F-1042') ? 1 : 0;
   const out = (tone, n, name) => `<div class="af-outcome tone-${tone} ${n ? 'on' : ''}"><b>${name}</b><strong class="num">${n}</strong></div>`;
-  return `<div class="af" role="img" aria-label="Five lanes show how logs, scanners, threat feeds, decoys and rotation schedules flow through their agents into the correlation agent, the policy engine and three outcomes">
+  /* Knowledge Base Agent: every outcome becomes a stored pattern that is pushed back to the lanes */
+  const fixes = S.findings.filter(f => f.state === 'resolved'), touched = S.decoys.filter(d => !d.ok).length, intel = S.intel.length;
+  const lessons = (S.contained ? [['New attack pattern','the sequence in case F-1042, stored as a detection and a playbook']] : [])
+    .concat(touched ? [['New attack pattern','how the decoy was found and used']] : [])
+    .concat(S.intel.slice(0, 2).map(t => ['New threat signal', t.name]))
+    .concat(fixes.map(f => ['Fix that worked', f.title]));
+  const kb = lessons.length > 0, src = (n, name) => `<span class="${n ? 'on' : ''}">${name}<em class="num">${n}</em></span>`;
+  return `<div class="af" role="img" aria-label="Five lanes show how logs, scanners, threat feeds, decoys and rotation schedules flow through their agents into the correlation agent, the policy engine and three outcomes. Below them, the Knowledge Base Agent learns from every outcome and sends new attack patterns back to all five lanes.">
     <div class="af-head"><div class="af-headlanes"><span>Capability</span><span>Signal source</span><span></span><span>Agent</span><span></span><span>Output</span></div><span></span><span>Correlate</span><span></span><span>Decide</span><span></span><span>Outcome</span></div>
     <div class="af-body">
       <div class="af-lanes">${laneHtml}</div>
       ${curves([10,30,50,70,90], true, lanes.map((l, i) => on[i] ? l[1] : ''))}
-      <div class="af-hub ${corr ? 'on' : ''}" title="Joins signals that touch the same identity, asset or attack path"><span class="af-ic">${icon('paths')}</span><b>Risk and Correlation Agent</b><div class="af-stat"><strong class="num">${openF().length}</strong> open findings</div></div>
-      <i class="af-chev ${corr ? 'on' : ''}"></i>
-      <div class="af-hub ${pol ? 'on' : ''}" title="Bounded autonomy: acts alone only when the action is reversible"><span class="af-ic">${icon('bound')}</span><b>Policy engine</b><div class="af-stat"><strong class="num">${S.approvals.length}</strong> waiting for a person</div><div class="af-auto ${paused ? 'off' : ''}">Autonomy ${paused ? 'paused' : 'on'}</div></div>
+      <div class="af-hub ${corr ? 'on' : ''}" style="--hc:var(--s-predictive)" title="Joins signals that touch the same identity, asset or attack path"><span class="af-ic">${icon('paths')}</span><b>Risk and Correlation Agent</b><div class="af-stat"><strong class="num">${openF().length}</strong> open findings</div></div>
+      <i class="af-arr af-hubarr ${corr ? 'on' : ''}"></i>
+      <div class="af-hub ${pol ? 'on' : ''}" style="--hc:var(--teal)" title="Bounded autonomy: acts alone only when the action is reversible"><span class="af-ic">${icon('bound')}</span><b>Policy engine</b><div class="af-stat"><strong class="num">${S.approvals.length}</strong> waiting for a person</div><div class="af-auto ${paused ? 'off' : ''}">Autonomy ${paused ? 'paused' : 'on'}</div></div>
       ${curves([17,50,83], false, [resolved ? 'green' : '', early ? 'violet' : '', cases ? 'orange' : ''])}
       <div class="af-outs">${out('green', resolved, 'Fix before the attack')}${out('violet', early, 'Early warning')}${out('orange', cases, 'Open a case')}</div>
     </div>
-    <div class="af-legend"><span class="on">Active in this run</span><span>Not yet active</span><span class="af-note">Hover a box for detail. Counts update live.</span></div>
+    <div class="af-links"><i class="af-v up ${kb ? 'on' : ''}"></i><i class="af-v down ${kb ? 'on' : ''}"></i></div>
+    <div class="af-loop tone-pink ${kb ? 'on' : ''}">
+      <div class="af-kb" title="Keeps the library of attack patterns, fixes and playbooks, and updates the other agents from it">
+        <span class="af-badge">${icon('kb')}</span>
+        <div><b><span class="af-dot"></span>Knowledge Base Agent</b><small>Learns every new attack and every fix that worked, then teaches the five lanes above.</small></div>
+        <div class="af-kbn"><strong class="num">${lessons.length}</strong>patterns learned</div>
+        <div class="af-last">${kb ? `<span>Latest: ${lessons[0][0].toLowerCase()},</span> ${lessons[0][1]}` : '<span>Nothing learned in this run yet. The first outcome becomes the first pattern.</span>'}</div>
+        <div class="af-push">Updates${lanes.map(l => `<i class="tone-${l[1]}">${l[9]}</i>`).join('')}</div>
+      </div>
+      <div class="af-back"><span>New attack patterns and proven fixes flow back</span><i class="af-arr ${kb ? 'on' : ''}"></i></div>
+      <div class="af-src"><b>Learns from</b>${src(fixes.length, 'Verified fixes')}${src(cases, 'Cases')}${src(touched, 'Decoy touches')}${src(intel, 'Threat signals')}</div>
+    </div>
+    <div class="af-legend"><span class="on">Active in this run</span><span>Not yet active</span><span class="lp">Learning loop</span><span class="af-note">Hover a box for detail. Counts update live.</span></div>
   </div>`;
 }
 
