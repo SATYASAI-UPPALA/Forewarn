@@ -1,0 +1,905 @@
+import { html, useState, useEffect, useRef, useCallback, useMemo } from './lib/html.js';
+import { BrandMark, Icon } from './lib/icons.js';
+import {
+  APPROVALS,
+  FINDINGS,
+  FN,
+  NAV,
+  PHASE_LEVEL,
+  SCRIPT,
+  STATES,
+  STEP_FINDING,
+  TENANTS,
+  VIEW_FN,
+  WHO_EVENT,
+  createInitialDemoState,
+} from './data/demoData.js';
+import {
+  SocApiClient,
+  defaultBackendUrl,
+  getSavedToken,
+  saveConnectionSettings,
+} from './lib/api.js';
+import { LiveBanner, Toast } from './components/Common.js';
+import { buildFlowModel } from './components/AgentFlowDiagram.js';
+import { InspectorDrawer } from './components/InspectorDrawer.js';
+import { LandingSite } from './views/LandingSite.js';
+import { OverviewView } from './views/OverviewView.js';
+import { LiveOpsView } from './views/LiveOpsView.js';
+import { PrealertView } from './views/PrealertView.js';
+import { FindingsView } from './views/FindingsView.js';
+import { IncidentsView } from './views/IncidentsView.js';
+import { InvestigationView } from './views/InvestigationView.js';
+import { AttackPathsView } from './views/AttackPathsView.js';
+import { PatchingView } from './views/PatchingView.js';
+import { AgentsView } from './views/AgentsView.js';
+import { ApprovalsView } from './views/ApprovalsView.js';
+import { LogsView } from './views/LogsView.js';
+import { OnboardingView } from './views/OnboardingView.js';
+
+const VIEW_TITLES = {
+  overview: ['Security overview', 'Live posture across AWS, Azure, GCP and GitHub'],
+  live: ['Live operations', 'Real-time agent & policy event stream'],
+  prealert: ['Preemptive cyber defence', 'Work done before anything reaches the alert queue'],
+  findings: ['Findings', 'Correlated weak signals and proactive security findings'],
+  incidents: ['Incidents', 'Cases, alerts, and 90-day tenant history'],
+  investigation: ['Investigation', 'Case choreography, evidence, containment, and closure'],
+  patching: ['Patching', 'How every finding gets fixed, tested, approved and verified'],
+  paths: ['Attack paths', 'Chains of open weaknesses and cases leading to a critical asset'],
+  agents: ['Agents', 'Hub-and-spoke orchestrator, 12 long-lived agents, and 10 specialist types'],
+  approvals: ['Approvals', 'Agents propose, policy decides, people approve'],
+  logs: ['Logs', 'Every agent, policy and analyst action, newest first'],
+  onboarding: ['Cloud & logs', 'Connect cloud accounts, stream raw logs, and manage decoys & inventory'],
+};
+
+function cloneDemo(s) {
+  return {
+    ...s,
+    requested: { ...s.requested },
+    decided: { ...s.decided },
+    agentStatus: { ...s.agentStatus },
+    feed: [...s.feed],
+    logs: [...s.logs],
+    hist: [...s.hist],
+    findings: s.findings.map((f) => ({ ...f })),
+    approvals: [...s.approvals],
+    audit: [...s.audit],
+    telemetry: s.telemetry.map((t) => ({ ...t })),
+    baselines: s.baselines.map((b) => ({ ...b })),
+    intel: s.intel.map((i) => ({ ...i })),
+    decoys: s.decoys.map((d) => ({ ...d })),
+    moving: s.moving.map((m) => ({ ...m })),
+  };
+}
+
+function advanceDemoState(prev, paused) {
+  if (prev.step >= SCRIPT.length) return prev;
+  const k = SCRIPT[prev.step];
+  const next = cloneDemo(prev);
+  const stepIdx = prev.step;
+  next.step = stepIdx + 1;
+  next.now = k.t;
+
+  const pushLog = (level, comp, event, msg, f = '') => {
+    next.logs.unshift({ n: next.logs.length + 1, ts: next.now, level, comp, event, msg, f });
+  };
+  const raise = (id) => {
+    const fd = FINDINGS[id];
+    next.findings.push({ id, ...fd });
+    pushLog(fd.state === 'anomaly' ? 'WARN' : 'NOTICE', 'Findings', 'finding.raised', `${id} raised as ${STATES[fd.state].label.toLowerCase()}: ${fd.title}`, id);
+  };
+  const patch = (id, p) => {
+    const f = next.findings.find((x) => x.id === id);
+    if (!f) return;
+    if (p.state && p.state !== f.state) {
+      pushLog(p.state === 'resolved' ? 'INFO' : 'ALERT', 'Findings', 'finding.state_changed', `${id} moved from ${STATES[f.state].label.toLowerCase()} to ${STATES[p.state].label.toLowerCase()}`, id);
+    }
+    Object.assign(f, p);
+  };
+  const ask = (id) => {
+    next.requested[id] = true;
+    next.approvals.push({ id, ...APPROVALS[id] });
+    pushLog('NOTICE', APPROVALS[id].by, 'approval.requested', `${id} requested: ${APPROVALS[id].title}`, APPROVALS[id].finding);
+  };
+  const logAct = (what, how, result, f) => {
+    next.audit.unshift({ what, how, result, f });
+    pushLog('INFO', 'Remediation Agent', 'action.executed', `${what}. ${how}. Result: ${result.toLowerCase()}.`, f);
+  };
+  const setRow = (list, name, p) => {
+    const row = list.find((r) => r.name === name);
+    if (row) Object.assign(row, p);
+  };
+
+  if (k.action === 'raise') raise(k.id);
+  else if (k.action === 'kev_1031') {
+    next.intel.unshift({ name: 'New actively exploited CVE', text: 'Matches the web server on portal-web-02.', status: 'Patch planned', ok: false });
+    patch('F-1031', {
+      title: 'Public web server runs a version with an actively exploited CVE',
+      sources: 'Trivy, CISA KEV, EPSS',
+      evidence: 'The CVE is listed in the CISA KEV catalogue, and the server is reachable from the internet.',
+    });
+  } else if (k.action === 'patch') patch(k.id, k.patch);
+  else if (k.action === 'ask_1031') {
+    ask('A-1');
+    patch('F-1031', { action: 'Patch tested in staging. Production change is waiting for approval.' });
+  } else if (k.action === 'moving') setRow(next.moving, k.row, { status: k.status });
+  else if (k.action === 'lookalike') {
+    raise('F-1037');
+    next.intel.unshift({ name: 'Lookalike domain registered', text: 'One character from the corporate domain, with mail records.', status: 'Suspected targeting', ok: false });
+  } else if (k.action === 'leak') {
+    next.intel.unshift({ name: 'Staff credential in a leak feed', text: 'Matched to a developer account.', status: 'Reset needed', ok: false });
+  } else if (k.action === 'dev_excess') {
+    setRow(next.baselines, 'Developer account', { text: 'Holds an administrator role it has never used.', status: 'Excess privilege', ok: false });
+  } else if (k.action === 'reset_1039') {
+    logAct('Reset the leaked developer credential', 'Pre-approved by policy', 'Verified', 'F-1039');
+    ask('A-2');
+    ask('A-3');
+    setRow(next.intel, 'Staff credential in a leak feed', { text: 'Matched to a developer account. Credential reset.', status: 'Handled', ok: true });
+  } else if (k.action === 'ci_drift') {
+    raise('F-1028');
+    setRow(next.baselines, 'ci-deploy service account', { text: 'Normally reads 3 repositories. Read a fourth for the first time.', status: 'Drifting', ok: false });
+  } else if (k.action === 'silent_entra') {
+    setRow(next.telemetry, 'Entra ID sign-in logs', { status: 'Silent', ok: false });
+  } else if (k.action === 'decoy_touch') {
+    setRow(next.decoys, 'Decoy administrator credential', { text: 'Used from portal-web-01. No real user has a reason to.', status: 'Touched', ok: false });
+  } else if (k.action === 'runtime_1042') {
+    raise('F-1042');
+    setRow(next.baselines, 'portal-web-01', { text: 'Started a shell and opened a new outbound connection.', status: 'Outside baseline', ok: false });
+  } else if (k.action === 'suspect_1042') {
+    patch('F-1042', {
+      state: 'suspected',
+      sources: 'Falco, decoy credential, VPC Flow Logs, CloudTrail',
+      evidence: 'Four specialist agents and a decoy returned independent signals. No CVE or known indicator matches.',
+      action: 'Waiting for the policy engine.',
+    });
+  } else if (k.action === 'policy_1042') {
+    if (paused) {
+      ask('A-5');
+      patch('F-1042', { action: 'Containment is waiting for approval because autonomous actions are paused.' });
+    } else {
+      next.contained = true;
+      ['Blocked the unfamiliar outbound address', 'Isolated portal-web-01', 'Revoked the application role session', 'Added a WAF rule as a virtual patch']
+        .reverse()
+        .forEach((w) => logAct(w, 'Pre-approved by policy', 'Verified', 'F-1042'));
+      patch('F-1042', { action: 'Containment applied by policy. Waiting for an analyst to confirm the incident.' });
+    }
+  } else if (k.action === 'ask') ask(k.id);
+  else if (k.action === 'entra_ok') setRow(next.telemetry, 'Entra ID sign-in logs', { status: 'Reporting', ok: true });
+
+  const text = typeof k.text === 'function' ? k.text(paused, next) : k.text;
+  pushLog(PHASE_LEVEL[k.phase] || 'INFO', k.who, WHO_EVENT[k.who] || 'agent.event', text, STEP_FINDING[stepIdx]);
+  next.feed.unshift({ t: k.t, phase: k.phase, who: k.who, text });
+  next.agentStatus[k.who] = { text, t: k.t };
+  next.hist[next.step] = next.findings.filter((f) => f.state !== 'resolved').length;
+  return next;
+}
+
+export function App() {
+  const [mode, setMode] = useState(() => (window.location.hash === '#console' ? 'app' : 'site'));
+  const [view, setView] = useState('overview');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('forewarn-theme') === 'light' ? 'light' : 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  });
+  const [tenant, setTenant] = useState(() => {
+    try {
+      const t = localStorage.getItem('forewarn-tenant');
+      return t === 't2' || t === 'live' ? t : 't1';
+    } catch (e) {
+      return 't1';
+    }
+  });
+
+  // Demo simulation state
+  const [demoState, setDemoState] = useState(() => createInitialDemoState());
+  const [demoPaused, setDemoPaused] = useState(false);
+  const [simRunning, setSimRunning] = useState(false);
+  const simAutoStarted = useRef(false);
+
+  // Live backend state
+  const [apiUrl, setApiUrl] = useState(defaultBackendUrl);
+  const [apiToken, setApiToken] = useState(getSavedToken);
+  const [liveData, setLiveData] = useState(null);
+  const [liveOk, setLiveOk] = useState(false);
+  const [liveErr, setLiveErr] = useState('');
+  const [streamStatus, setStreamStatus] = useState('idle');
+  const [syncing, setSyncing] = useState(false);
+  const [liveCaseSel, setLiveCaseSel] = useState(null);
+
+  // UI state
+  const [drawer, setDrawer] = useState(null);
+  const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [cmdkQuery, setCmdkQuery] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+  const [logSearchPrefill, setLogSearchPrefill] = useState('');
+  const toastTimer = useRef(null);
+
+  const isLive = tenant === 'live';
+  const client = useMemo(() => new SocApiClient(apiUrl, apiToken), [apiUrl, apiToken]);
+
+  const toast = useCallback((msg) => {
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  // Theme application
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('forewarn-theme', theme);
+    } catch (e) {}
+  }, [theme]);
+
+  // Hash navigation sync
+  useEffect(() => {
+    const onHash = () => {
+      setMode(window.location.hash === '#console' ? 'app' : 'site');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Demo simulation timer
+  useEffect(() => {
+    if (mode !== 'app' || isLive) return;
+    if (!simAutoStarted.current) {
+      simAutoStarted.current = true;
+      setSimRunning(true);
+    }
+  }, [mode, isLive]);
+
+  useEffect(() => {
+    if (!simRunning || mode !== 'app' || isLive) return;
+    if (demoState.step >= SCRIPT.length) {
+      setSimRunning(false);
+      return;
+    }
+    const id = setInterval(() => {
+      setDemoState((prev) => {
+        if (prev.step >= SCRIPT.length) {
+          setSimRunning(false);
+          return prev;
+        }
+        return advanceDemoState(prev, demoPaused);
+      });
+    }, 2200);
+    return () => clearInterval(id);
+  }, [simRunning, mode, isLive, demoPaused, demoState.step]);
+
+  // Live backend snapshot + SSE stream
+  const refreshLive = useCallback(
+    async (caseOverride = undefined) => {
+      try {
+        const targetCase = caseOverride !== undefined ? caseOverride : liveCaseSel;
+        const snap = await client.fetchSnapshot(targetCase);
+        setLiveData(snap);
+        setLiveCaseSel(snap.caseSel);
+        setLiveOk(true);
+        setLiveErr('');
+      } catch (e) {
+        setLiveOk(false);
+        setLiveErr(e.message || 'Unreachable');
+      }
+    },
+    [client, liveCaseSel]
+  );
+
+  useEffect(() => {
+    if (mode !== 'app' || !isLive) {
+      setStreamStatus('idle');
+      return;
+    }
+    refreshLive();
+    let debounceTimer = null;
+    const unsub = client.subscribeStream(
+      () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => refreshLive(), 150);
+      },
+      (st) => setStreamStatus(st)
+    );
+    const fallbackPoll = setInterval(() => refreshLive(), 8000);
+    return () => {
+      clearTimeout(debounceTimer);
+      clearInterval(fallbackPoll);
+      unsub();
+    };
+  }, [mode, isLive, client, refreshLive]);
+
+  // Escape closes drawer/command palette; Ctrl/Cmd+K toggles command palette
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setDrawer(null);
+        setCmdkOpen(false);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdkQuery('');
+        setCmdkOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const openConsole = (targetTenant = null) => {
+    if (targetTenant) {
+      setTenant(targetTenant);
+      try {
+        localStorage.setItem('forewarn-tenant', targetTenant);
+      } catch (e) {}
+    }
+    window.history.replaceState(null, '', '#console');
+    setMode('app');
+    window.scrollTo(0, 0);
+  };
+
+  const openSite = () => {
+    window.history.replaceState(null, '', '#top');
+    setMode('site');
+    setDrawer(null);
+    window.scrollTo(0, 0);
+  };
+
+  const switchTenant = (id) => {
+    if (id === tenant) return;
+    setTenant(id);
+    try {
+      localStorage.setItem('forewarn-tenant', id);
+    } catch (e) {}
+    setDrawer(null);
+    if (id === 'live') {
+      toast('Connected to live backend');
+    } else {
+      setDemoState(createInitialDemoState());
+      setSimRunning(true);
+      const name = (TENANTS.find((t) => t[0] === id) || ['', id])[1];
+      toast(`Connected to ${name}`);
+    }
+  };
+
+  const handleDemoDecide = (id, approved) => {
+    const a = demoState.approvals.find((x) => x.id === id);
+    if (!a) return;
+    setDemoState((prev) => {
+      const next = cloneDemo(prev);
+      next.approvals = next.approvals.filter((x) => x.id !== id);
+      next.decided[id] = approved ? 'approved' : 'declined';
+      next.audit.unshift({ what: a.title, how: approved ? 'Approved by you' : 'Declined by you', result: approved ? 'Verification running' : 'Not applied', f: a.finding });
+      next.logs.unshift({
+        n: next.logs.length + 1,
+        ts: next.now,
+        level: approved ? 'INFO' : 'WARN',
+        comp: 'Analyst',
+        event: approved ? 'approval.approved' : 'approval.declined',
+        msg: `${id} ${approved ? 'approved' : 'declined'} by the analyst: ${a.title}`,
+        f: a.finding,
+      });
+      return next;
+    });
+    toast(approved ? 'Approved' : 'Declined');
+
+    if (!approved) return;
+    setTimeout(() => {
+      setDemoState((prev) => {
+        const next = cloneDemo(prev);
+        const entry = next.audit.find((x) => x.what === a.title && x.result === 'Verification running');
+        if (entry) entry.result = 'Verified';
+        next.logs.unshift({
+          n: next.logs.length + 1,
+          ts: next.now,
+          level: 'INFO',
+          comp: 'Verification Agent',
+          event: 'verification.passed',
+          msg: `Verified: ${a.title}`,
+          f: a.finding,
+        });
+        if (a.contain) {
+          next.contained = true;
+          next.audit = next.audit.filter((x) => x !== entry);
+          ['Blocked the unfamiliar outbound address', 'Isolated portal-web-01', 'Revoked the application role session', 'Added a WAF rule as a virtual patch']
+            .reverse()
+            .forEach((w) => next.audit.unshift({ what: w, how: 'Approved by you', result: 'Verified', f: 'F-1042' }));
+          const f1042 = next.findings.find((f) => f.id === 'F-1042');
+          if (f1042) f1042.action = 'Containment applied after approval. Waiting for an analyst to confirm the incident.';
+        }
+        const group = Object.keys(APPROVALS).filter((k) => APPROVALS[k].finding === a.finding && next.requested[k]);
+        const openF = next.findings.find((f) => f.id === a.finding);
+        const ready = group.every((k) => next.decided[k] === 'approved') && (a.finding !== 'F-1042' || next.decided['A-4'] === 'approved');
+        if (ready && openF && openF.state !== 'resolved') {
+          openF.state = 'resolved';
+          openF.action = 'Closed with verification evidence.';
+          next.feed.unshift({
+            t: next.feed[0] ? next.feed[0].t : 'Now',
+            phase: 'Verify',
+            who: 'Verification Agent',
+            text: `Confirmed the fix for ${a.finding} and closed it.`,
+          });
+          next.agentStatus['Verification Agent'] = {
+            text: `Confirmed the fix for ${a.finding} and closed it.`,
+            t: next.feed[0].t,
+          };
+        }
+        return next;
+      });
+    }, 1800);
+  };
+
+  const handleDecideApproval = async (id, approved) => {
+    if (!isLive) return handleDemoDecide(id, approved);
+    try {
+      await client.decideApproval(id, approved);
+      toast(approved ? 'Approved' : 'Declined');
+      refreshLive();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const handleCloseCase = async (id, verdict) => {
+    try {
+      await client.closeCase(id, verdict);
+      toast(`Case ${id} closed as ${verdict.replace('_', ' ')}`);
+      refreshLive();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const handleToggleAutonomy = async () => {
+    if (!isLive) {
+      const nextPaused = !demoPaused;
+      setDemoPaused(nextPaused);
+      setDemoState((prev) => {
+        const next = cloneDemo(prev);
+        next.logs.unshift({
+          n: next.logs.length + 1,
+          ts: next.now,
+          level: 'WARN',
+          comp: 'Analyst',
+          event: nextPaused ? 'policy.autonomy_paused' : 'policy.autonomy_resumed',
+          msg: nextPaused ? 'Autonomous actions paused by the analyst' : 'Autonomous actions resumed by the analyst',
+          f: '',
+        });
+        return next;
+      });
+      toast(nextPaused ? 'Autonomous actions paused' : 'Autonomous actions resumed');
+      return;
+    }
+    const nextOn = !(liveData && liveData.health && liveData.health.autonomy);
+    try {
+      await client.setAutonomy(nextOn);
+      toast(nextOn ? 'Autonomous actions resumed' : 'Autonomous actions paused');
+      refreshLive();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const handleSyncConnectors = async () => {
+    setSyncing(true);
+    try {
+      const res = await client.pollConnectors();
+      toast(`Cloud poll complete: ${res.polled} alert(s), ${res.exposures} new exposure(s)`);
+      refreshLive();
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleIngestLogs = async (rawPayload) => {
+    try {
+      let body = rawPayload;
+      if (typeof rawPayload === 'string') {
+        try {
+          body = JSON.parse(rawPayload);
+        } catch (e) {
+          body = rawPayload;
+        }
+      }
+      const res = await client.ingestRawLogs(body);
+      toast(`Ingested ${res.normalized_count} event(s) (${(res.formats || []).join(', ')})`);
+      setTimeout(() => refreshLive(), 350);
+      return res;
+    } catch (e) {
+      toast(e.message);
+      throw e;
+    }
+  };
+
+  const flowModel = useMemo(
+    () => buildFlowModel({ isLive, liveData, demoState, demoPaused }),
+    [isLive, liveData, demoState, demoPaused]
+  );
+
+  if (mode === 'site') {
+    return html`
+      <div>
+        <${LandingSite}
+          theme=${theme}
+          onToggleTheme=${() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onOpenApp=${() => openConsole()}
+          onOpenLive=${() => openConsole('live')}
+        />
+        <${Toast} message=${toastMsg} />
+      </div>
+    `;
+  }
+
+  const fnInfo = FN[VIEW_FN[view] || 'monitor'];
+  const [title, sub] = VIEW_TITLES[view] || VIEW_TITLES.overview;
+  const pendingCount = isLive
+    ? liveData
+      ? liveData.approvals.filter((a) => a.status === 'pending').length
+      : 0
+    : demoState.approvals.length;
+
+  const srcRows = !isLive
+    ? [
+        ['AWS connected', true],
+        ['Azure connected', true],
+        ['GitHub connected', true],
+      ]
+    : [[liveOk ? 'Backend connected' : 'Backend unreachable', liveOk]].concat(
+        liveData && liveData.health
+          ? liveData.health.connectors.map((c) => [`${c.name} ${c.connected ? 'connected' : 'not connected'}`, c.connected])
+          : []
+      );
+
+  const openCaseAndGo = (caseId) => {
+    setLiveCaseSel(caseId);
+    setDrawer(null);
+    setView('investigation');
+    window.scrollTo(0, 0);
+    refreshLive(caseId);
+  };
+
+  const renderView = () => {
+    switch (view) {
+      case 'overview':
+        return html`<${OverviewView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onGoView=${(v) => { setView(v); window.scrollTo(0, 0); }}
+          onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          onOpenCase=${openCaseAndGo}
+        />`;
+      case 'live':
+        return html`<${LiveOpsView} isLive=${isLive} liveData=${liveData} demoState=${demoState} />`;
+      case 'prealert':
+        return html`<${PrealertView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          demoPaused=${demoPaused}
+          flowModel=${flowModel}
+          selectedAgent=${drawer && drawer.type === 'agent' ? drawer.id : null}
+          onSelectAgent=${(id) => setDrawer({ type: 'agent', id })}
+          onToggleAutonomy=${handleToggleAutonomy}
+          onRunProactive=${isLive ? async () => {
+            try {
+              const r = await client.runProactiveCycle();
+              toast(`Proactive LangGraph cycle complete (${(r.results || []).length} agents)`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
+          onGoView=${(v) => { setView(v); window.scrollTo(0, 0); }}
+        />`;
+      case 'findings':
+        return html`<${FindingsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+        />`;
+      case 'incidents':
+        return html`<${IncidentsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          tenant=${tenant}
+          onOpenCase=${openCaseAndGo}
+          onOpenIncident=${(item) => setDrawer({ type: 'incident', item })}
+          onToast=${toast}
+        />`;
+      case 'investigation':
+        return html`<${InvestigationView}
+          isLive=${isLive}
+          liveData=${liveData}
+          liveCaseSel=${liveCaseSel}
+          onSelectCase=${openCaseAndGo}
+          onDecideApproval=${handleDecideApproval}
+          onCloseCase=${handleCloseCase}
+          demoState=${demoState}
+        />`;
+      case 'paths':
+        return html`<${AttackPathsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          onGoView=${(v) => { setView(v); window.scrollTo(0, 0); }}
+        />`;
+      case 'patching':
+        return html`<${PatchingView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onDecideApproval=${handleDecideApproval}
+        />`;
+      case 'agents':
+        return html`<${AgentsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onOpenCase=${openCaseAndGo}
+        />`;
+      case 'approvals':
+        return html`<${ApprovalsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          onDecideApproval=${handleDecideApproval}
+          onOpenCase=${openCaseAndGo}
+        />`;
+      case 'logs':
+        return html`<${LogsView}
+          isLive=${isLive}
+          liveData=${liveData}
+          demoState=${demoState}
+          initialQuery=${logSearchPrefill}
+          onClearInitialQuery=${() => setLogSearchPrefill('')}
+          onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          onOpenCase=${openCaseAndGo}
+          onToast=${toast}
+        />`;
+      case 'onboarding':
+        return html`<${OnboardingView}
+          isLive=${isLive}
+          liveData=${liveData}
+          liveUrl=${apiUrl}
+          onSyncConnectors=${handleSyncConnectors}
+          onIngestLogs=${handleIngestLogs}
+          onAddDecoy=${async (name) => { await client.addDecoy(name); toast(`Registered decoy ${name}`); refreshLive(); }}
+          onAddInventory=${async (item) => { await client.addInventory(item); toast(`Added ${item.asset} to inventory`); refreshLive(); }}
+          onAddChangeWindow=${async (w) => { await client.addChangeWindow(w); toast(`Change window added for ${w.target}`); refreshLive(); }}
+          tenant=${tenant}
+          onToast=${toast}
+        />`;
+      default:
+        return null;
+    }
+  };
+
+  return html`
+    <div id="app" className="app" style=${{ '--fx': fnInfo[1] }}>
+      <aside className="side">
+        <a className="brand" href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }} aria-label="Back to the Forewarn site">
+          <${BrandMark} />
+          Forewarn
+        </a>
+        <nav id="nav" aria-label="Console">
+          ${NAV.map((item) =>
+            item.group
+              ? html`<div key=${item.group} className="group">${item.group}</div>`
+              : html`
+                  <button
+                    key=${item.id}
+                    className="nav"
+                    style=${{ '--fx': FN[VIEW_FN[item.id]][1] }}
+                    aria-current=${view === item.id ? 'page' : undefined}
+                    onClick=${() => {
+                      setDrawer(null);
+                      setView(item.id);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    <${Icon} name=${item.id} />
+                    <span>${item.label}</span>
+                    ${item.badge && pendingCount ? html`<span className="count num">${pendingCount}</span>` : null}
+                  </button>
+                `
+          )}
+        </nav>
+        <div className="foot">
+          <div id="srcList">
+            ${srcRows.map(
+              ([lbl, ok]) => html`
+                <div key=${lbl} className=${`src ${ok ? '' : 'off'}`}>${lbl}</div>
+              `
+            )}
+          </div>
+          <a href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }}>Back to overview site</a>
+        </div>
+      </aside>
+
+      <div className="shell">
+        <header className="top">
+          <div>
+            <h1>
+              ${title}
+              <span className="fn-chip">${fnInfo[0]}</span>
+            </h1>
+            <p>${sub}</p>
+          </div>
+          <div className="right">
+            <button
+              className="cmdk-btn"
+              onClick=${() => { setCmdkQuery(''); setCmdkOpen(true); }}
+              title="Quick jump & actions (Ctrl+K)"
+            >
+              <${Icon} name="investigation" />
+              <span>Quick jump</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <button
+              className="theme-btn"
+              onClick=${() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              aria-label=${`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            >
+              <${Icon} name=${theme === 'light' ? 'moon' : 'sun'} />
+              ${theme === 'light' ? 'Dark mode' : 'Light mode'}
+            </button>
+
+            <div className="tenant" role="group" aria-label="Connected tenant">
+              <label htmlFor="tenantSel">Tenant</label>
+              <select id="tenantSel" value=${tenant} onChange=${(e) => switchTenant(e.target.value)}>
+                ${TENANTS.map(([id, label]) => html`<option key=${id} value=${id}>${label}</option>`)}
+              </select>
+            </div>
+
+            ${isLive
+              ? html`<button className="theme-btn" onClick=${() => setDrawer({ type: 'settings' })} title="Live backend URL & token">
+                  <${Icon} name="settings" />
+                </button>`
+              : null}
+            <span className="tag">${isLive ? 'Live data' : 'Simulated run'}</span>
+            <span className="avatar" title="Analyst on duty">AN</span>
+          </div>
+        </header>
+
+        <div className="content">
+          ${!isLive
+            ? html`
+                <div className="simbar">
+                  <span className="pill tone-blue">${demoState.now}</span>
+                  <span id="simStatus">
+                    ${demoState.step >= SCRIPT.length
+                      ? `Scenario complete (${SCRIPT.length}/${SCRIPT.length} events)`
+                      : demoState.feed[0]
+                      ? `${demoState.feed[0].who}: ${demoState.feed[0].text}`
+                      : 'Ready to play 3-day security operations scenario'}
+                  </span>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick=${() => setSimRunning((r) => !r)}
+                    disabled=${demoState.step >= SCRIPT.length}
+                  >
+                    <${Icon} name=${simRunning ? 'pause' : 'play'} />
+                    ${simRunning ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick=${() => {
+                      setDemoState(createInitialDemoState());
+                      setSimRunning(true);
+                      toast('Simulation restarted');
+                    }}
+                  >
+                    <${Icon} name="refresh" />
+                    Restart
+                  </button>
+                  <div className="simprog">
+                    <i style=${{ width: `${(demoState.step / SCRIPT.length) * 100}%` }}></i>
+                  </div>
+                </div>
+              `
+            : html`<${LiveBanner}
+                live=${{ url: apiUrl, ok: liveOk, err: liveErr, data: liveData, streamStatus, syncing }}
+                onSync=${handleSyncConnectors}
+                onOpenSettings=${() => setDrawer({ type: 'settings' })}
+                onOpenIngest=${() => setDrawer({ type: 'ingest' })}
+              />`}
+
+          <main id="view">${renderView()}</main>
+        </div>
+      </div>
+
+      <${InspectorDrawer}
+        drawer=${drawer}
+        onClose=${() => setDrawer(null)}
+        isLive=${isLive}
+        liveData=${liveData}
+        demoState=${demoState}
+        flowModel=${flowModel}
+        onGoView=${(v) => { setView(v); window.scrollTo(0, 0); }}
+        onAgentLogs=${(comp) => { setLogSearchPrefill(comp); setView('logs'); window.scrollTo(0, 0); }}
+        connectionUrl=${apiUrl}
+        connectionToken=${apiToken}
+        onSaveConnection=${(u, t) => {
+          saveConnectionSettings(u, t);
+          setApiUrl(u.replace(/\/+$/, ''));
+          setApiToken(t);
+          toast('Backend settings saved');
+        }}
+        onIngestLogs=${handleIngestLogs}
+      />
+
+      <${Toast} message=${toastMsg} />
+
+      ${cmdkOpen
+        ? (() => {
+            const items = [
+              ...NAV.filter((x) => !x.group).map((x) => ({
+                label: `Go to ${x.label}`,
+                hint: (VIEW_TITLES[x.id] || ['', ''])[1],
+                ic: x.id,
+                run: () => { setView(x.id); window.scrollTo(0, 0); },
+              })),
+              ...TENANTS.map(([tid, tlbl]) => ({
+                label: `Switch tenant: ${tlbl}`,
+                hint: 'Change active workspace',
+                ic: 'onboarding',
+                run: () => switchTenant(tid),
+              })),
+              {
+                label: `Switch to ${theme === 'light' ? 'Dark' : 'Light'} mode`,
+                hint: 'Toggle color theme',
+                ic: theme === 'light' ? 'moon' : 'sun',
+                run: () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
+              },
+              ...(isLive
+                ? [{
+                    label: 'Ingest raw cloud logs',
+                    hint: 'Open CloudTrail / GuardDuty / Azure / Falco normalizer',
+                    ic: 'terminal',
+                    run: () => setDrawer({ type: 'ingest' }),
+                  }]
+                : []),
+            ].filter((it) => !cmdkQuery.trim() || (it.label + ' ' + it.hint).toLowerCase().includes(cmdkQuery.trim().toLowerCase()));
+
+            return html`
+              <div className="cmdk-overlay" onClick=${() => setCmdkOpen(false)}>
+                <div className="cmdk-box" onClick=${(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
+                  <input
+                    className="cmdk-input"
+                    autoFocus
+                    placeholder="Jump to view, switch tenant, or run action..."
+                    value=${cmdkQuery}
+                    onInput=${(e) => setCmdkQuery(e.target.value)}
+                  />
+                  <ul className="cmdk-list">
+                    ${items.map(
+                      (it, idx) => html`
+                        <li key=${idx}>
+                          <button
+                            className="cmdk-item"
+                            onClick=${() => {
+                              it.run();
+                              setCmdkOpen(false);
+                            }}
+                          >
+                            <span><${Icon} name=${it.ic} /> ${it.label}</span>
+                            <small>${it.hint}</small>
+                          </button>
+                        </li>
+                      `
+                    )}
+                  </ul>
+                </div>
+              </div>
+            `;
+          })()
+        : null}
+    </div>
+  `;
+}

@@ -1,0 +1,53 @@
+# Vector pipeline: pre-filters & batches multi-cloud/runtime logs to Forewarn
+# Run: vector --config forwarders/vector/vector.yaml
+
+sources:
+  # 1. Receive Falco / Kubernetes / Webhook JSON logs on HTTP
+  http_logs:
+    type: http_server
+    address: "0.0.0.0:9000"
+    encoding: json
+
+  # 2. Tail local JSON / NDJSON security logs (e.g., CloudTrail, GitHub, Suricata)
+  file_logs:
+    type: file
+    include:
+      - "/var/log/security/*.json"
+      - "/var/log/security/*.ndjson"
+    read_from: end
+
+transforms:
+  parse_json:
+    type: remap
+    inputs: ["file_logs"]
+    source: |
+      . = parse_json!(.message)
+
+  # Edge filter: drop noisy read-only CloudTrail calls before shipping to Forewarn
+  high_signal_only:
+    type: filter
+    inputs: ["http_logs", "parse_json"]
+    condition: |
+      !exists(.eventName) ||
+      exists(.errorCode) ||
+      match(string!(.eventName), r'^(StopLogging|DeleteTrail|CreateAccessKey|Attach|PutBucketPolicy|AuthorizeSecurityGroup|ConsoleLogin|AssumeRole|GetSecretValue)')
+
+sinks:
+  forewarn:
+    type: http
+    inputs: ["high_signal_only"]
+    uri: "${FOREWARN_URL:-http://127.0.0.1:8787/api/logs/ingest}"
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Content-Type: "text/plain"
+        Authorization: "Bearer ${FOREWARN_API_TOKEN:-}"
+    batch:
+      max_events: 100
+      timeout_secs: 2
+    buffer:
+      type: disk
+      max_size: 268435456

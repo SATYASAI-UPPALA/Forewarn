@@ -1,0 +1,196 @@
+// Live backend API client with SSE real-time stream & bearer token support
+
+export function defaultBackendUrl() {
+  if (typeof window !== 'undefined' && window.location && window.location.port === '8787') {
+    return window.location.origin;
+  }
+  try {
+    const saved = localStorage.getItem('forewarn-api-url');
+    if (saved) return saved.replace(/\/+$/, '');
+  } catch (e) {}
+  return 'http://127.0.0.1:8787';
+}
+
+export function getSavedToken() {
+  try {
+    return sessionStorage.getItem('forewarn-api-token') || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+export function saveConnectionSettings(url, token) {
+  try {
+    localStorage.setItem('forewarn-api-url', (url || 'http://127.0.0.1:8787').replace(/\/+$/, ''));
+    if (token) sessionStorage.setItem('forewarn-api-token', token);
+    else sessionStorage.removeItem('forewarn-api-token');
+  } catch (e) {}
+}
+
+export class SocApiClient {
+  constructor(baseUrl = defaultBackendUrl(), token = getSavedToken()) {
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.token = token || '';
+  }
+
+  headers(extra = {}) {
+    const h = { ...extra };
+    if (this.token) h['Authorization'] = `Bearer ${this.token}`;
+    return h;
+  }
+
+  async get(path) {
+    const r = await fetch(this.baseUrl + path, { headers: this.headers() });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    return data;
+  }
+
+  async post(path, body, contentType = 'application/json') {
+    const isText = contentType.includes('text/plain');
+    const r = await fetch(this.baseUrl + path, {
+      method: 'POST',
+      headers: this.headers({ 'Content-Type': contentType }),
+      body: isText ? String(body) : JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (r.status === 401) {
+        throw new Error('Authentication required: set your SOC API Bearer token in Backend Settings.');
+      }
+      throw new Error(data.error || `HTTP ${r.status}`);
+    }
+    return data;
+  }
+
+  async fetchSnapshot(selectedCaseId = null) {
+    const [health, agents, alerts, cases, findings, approvals, actions, events, kb, config, graph] = await Promise.all([
+      this.get('/api/health'),
+      this.get('/api/agents?limit=80'),
+      this.get('/api/alerts?limit=500'),
+      this.get('/api/cases?limit=500'),
+      this.get('/api/findings?limit=500'),
+      this.get('/api/approvals?limit=500'),
+      this.get('/api/actions?limit=500'),
+      this.get('/api/events?limit=500'),
+      this.get('/api/knowledge').catch(() => ({ patterns: [] })),
+      this.get('/api/config').catch(() => null),
+      this.get('/api/graph').catch(() => null),
+    ]);
+
+    let caseId = selectedCaseId;
+    if (!caseId || !cases.some((c) => c.id === caseId)) {
+      caseId = cases[0] ? cases[0].id : null;
+    }
+    const caseD = caseId ? await this.get('/api/cases/' + encodeURIComponent(caseId)).catch(() => null) : null;
+
+    return {
+      health,
+      agents,
+      alerts,
+      cases,
+      findings,
+      approvals,
+      actions,
+      events,
+      kb: (kb && kb.patterns) || [],
+      config,
+      graph,
+      caseSel: caseId,
+      caseD,
+    };
+  }
+
+  // Subscribe to SSE stream using fetch + ReadableStream (supports Bearer auth & instant updates)
+  subscribeStream(onUpdate, onStatus) {
+    const ctrl = new AbortController();
+    let closed = false;
+
+    const connect = async () => {
+      while (!closed) {
+        try {
+          const res = await fetch(this.baseUrl + '/api/stream', {
+            headers: this.headers({ Accept: 'text/event-stream' }),
+            signal: ctrl.signal,
+          });
+          if (!res.ok || !res.body) throw new Error(`Stream HTTP ${res.status}`);
+          onStatus && onStatus('streaming');
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          while (!closed) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let idx;
+            while ((idx = buf.indexOf('\n\n')) >= 0) {
+              const chunk = buf.slice(0, idx);
+              buf = buf.slice(idx + 2);
+              for (const line of chunk.split('\n')) {
+                if (line.startsWith('data:')) {
+                  try {
+                    const payload = JSON.parse(line.slice(5).trim());
+                    onUpdate && onUpdate(payload);
+                  } catch (e) {}
+                }
+              }
+            }
+          }
+        } catch (err) {
+          if (closed || err.name === 'AbortError') break;
+          onStatus && onStatus('reconnecting');
+        }
+        if (!closed) await new Promise((r) => setTimeout(r, 3000));
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      ctrl.abort();
+    };
+  }
+
+  decideApproval(id, ok) {
+    return this.post('/api/approvals/' + encodeURIComponent(id), {
+      decision: ok ? 'approve' : 'decline',
+      by: 'Console analyst',
+    });
+  }
+
+  closeCase(id, verdict) {
+    return this.post('/api/cases/' + encodeURIComponent(id) + '/close', {
+      verdict,
+      by: 'Console analyst',
+    });
+  }
+
+  setAutonomy(enabled) {
+    return this.post('/api/autonomy', { enabled, by: 'Console analyst' });
+  }
+
+  pollConnectors() {
+    return this.post('/api/connectors/poll', { by: 'Console analyst' });
+  }
+
+  runProactiveCycle() {
+    return this.post('/api/proactive/run', { by: 'Console analyst' });
+  }
+
+  ingestRawLogs(payload) {
+    const isString = typeof payload === 'string';
+    return this.post('/api/logs/ingest', payload, isString ? 'text/plain' : 'application/json');
+  }
+
+  addDecoy(name) {
+    return this.post('/api/decoys', { name, by: 'Console analyst' });
+  }
+
+  addInventory(item) {
+    return this.post('/api/inventory', { ...item, by: 'Console analyst' });
+  }
+
+  addChangeWindow(win) {
+    return this.post('/api/change-windows', { ...win, by: 'Console analyst' });
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "detail-type": [
+    "GuardDuty Finding",
+    "Security Hub Findings - Imported",
+    "AWS API Call via CloudTrail",
+    "AWS Console Sign In via CloudTrail"
+  ],
+  "source": [
+    "aws.guardduty",
+    "aws.securityhub",
+    "aws.cloudtrail",
+    "aws.signin"
+  ]
+}

@@ -10,6 +10,8 @@ import json
 import time
 import urllib.request
 
+from .normalizer import normalize_event
+
 SEV = lambda n: 'critical' if n >= 9 else 'high' if n >= 7 else 'medium' if n >= 4 else 'low'
 
 
@@ -18,6 +20,7 @@ class Connector:
 
     def __init__(self, cfg, store):
         self.cfg, self.store, self.connected, self.detail = cfg, store, False, 'Not configured'
+        self.last_poll, self.last_count = None, 0
         try:
             self.connect()
         except Exception as e:
@@ -29,7 +32,7 @@ class Connector:
     def lookup(self, entities): return []   # evidence lines for an investigation
 
     def info(self):
-        return dict(name=self.name, connected=self.connected, detail=self.detail)
+        return dict(name=self.name, connected=self.connected, detail=self.detail, last_poll=self.last_poll, last_count=self.last_count)
 
 
 class AWSConnector(Connector):
@@ -66,6 +69,23 @@ class AWSConnector(Connector):
                                 entities=dict(host=res.get('InstanceDetails', {}).get('InstanceId'), user=res.get('AccessKeyDetails', {}).get('UserName'),
                                               resource=(res.get('S3BucketDetails') or [{}])[0].get('Name'), account=f.get('AccountId'), ip=ip),
                                 raw={'guardduty_id': f.get('Id')}))
+        if self.cfg.get('aws', {}).get('poll_cloudtrail'):
+            ct = self.session.client('cloudtrail')
+            seen = set(self.store.mem_get('aws', 'ct_seen', []))
+            high_events = {'StopLogging', 'DeleteTrail', 'CreateAccessKey', 'AttachUserPolicy', 'AttachRolePolicy', 'AuthorizeSecurityGroupIngress', 'PutBucketPolicy', 'ConsoleLogin'}
+            for ev in ct.lookup_events(StartTime=since, MaxResults=50).get('Events', []):
+                eid = ev.get('EventId')
+                if not eid or eid in seen or ev.get('EventName') not in high_events:
+                    continue
+                seen.add(eid)
+                try:
+                    raw_ev = json.loads(ev.get('CloudTrailEvent', '{}'))
+                    norm, _ = normalize_event(raw_ev)
+                    out.append(norm)
+                except Exception:
+                    pass
+            self.store.mem_set('aws', 'ct_seen', sorted(seen)[-2000:])
+        self.last_poll, self.last_count = time.time(), len(out)
         return out
 
     def exposures(self):
@@ -121,4 +141,5 @@ class AzureConnector(Connector):
                             severity={'High': 'high', 'Medium': 'medium', 'Low': 'low'}.get(p.get('severity'), 'low'), category='cloud',
                             entities=dict(resource=p.get('compromisedEntity'), account=self.sub), raw={'defender_id': al['name']}))
         self.store.mem_set('azure', 'seen', sorted(seen)[-2000:])
+        self.last_poll, self.last_count = time.time(), len(out)
         return out

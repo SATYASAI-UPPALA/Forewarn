@@ -17,6 +17,7 @@ ACTIONS = {
     'restore_bucket_policy': (True, 'Re-enable the public access block'),
     'close_port': (True, 'Remove the open inbound rule'),
     'rotate_credentials': (True, 'Rotate the credential on schedule'),
+    'apply_virtual_patch': (True, 'Apply a temporary WAF or network virtual patch until a vendor fix exists'),
     'reset_password': (False, 'Reset the password'),
     'disable_account': (False, 'Disable the account'),
     'rebuild_host': (False, 'Rebuild the host from a clean image'),

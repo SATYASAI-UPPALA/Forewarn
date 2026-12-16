@@ -3,6 +3,7 @@
   "bind": "127.0.0.1",
   "cors_origins": ["http://localhost:4173", "http://127.0.0.1:4173"],
   "db": "data/soc.db",
+  "engine": "langgraph",
 
   "autonomy": true,
   "execute": false,

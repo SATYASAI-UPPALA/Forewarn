@@ -1,6 +1,7 @@
 """SQLite store: the one place every agent reads from and writes to."""
 import json
 import os
+import queue
 import sqlite3
 import threading
 import time
@@ -31,9 +32,34 @@ class Store:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self._subs = set()
+        self._sub_lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
             self.db.commit()
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=256)
+        with self._sub_lock:
+            self._subs.add(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self._sub_lock:
+            self._subs.discard(q)
+
+    def _notify(self, payload):
+        with self._sub_lock:
+            subs = list(self._subs)
+        for q in subs:
+            try:
+                q.put_nowait(payload)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(payload)
+                except Exception:
+                    pass
 
     # ---- generic helpers
     def q(self, sql, params=()):
@@ -60,10 +86,12 @@ class Store:
         row = {k: (json.dumps(v) if k in JSON_COLS else v) for k, v in row.items()}
         cols = ','.join(row)
         self.x(f"INSERT INTO {table}({cols}) VALUES({','.join('?' * len(row))})", tuple(row.values()))
+        self._notify({'kind': 'change', 'table': table, 'ts': time.time()})
 
     def update(self, table, id_, **fields):
         fields = {k: (json.dumps(v) if k in JSON_COLS else v) for k, v in fields.items()}
         self.x(f"UPDATE {table} SET {','.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), id_))
+        self._notify({'kind': 'change', 'table': table, 'id': id_, 'ts': time.time()})
 
     def new_id(self, prefix):
         with self.lock:
@@ -87,5 +115,7 @@ class Store:
 
     # ---- audit log: every agent, policy and analyst action
     def event(self, level, agent, event, message, case_id=None):
+        ts = time.time()
         self.x('INSERT INTO events(ts,level,agent,event,message,case_id) VALUES(?,?,?,?,?,?)',
-               (time.time(), level, agent, event, message, case_id))
+               (ts, level, agent, event, message, case_id))
+        self._notify({'kind': 'event', 'ts': ts, 'level': level, 'agent': agent, 'event': event, 'case_id': case_id})

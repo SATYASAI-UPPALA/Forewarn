@@ -4,7 +4,7 @@ import time
 import urllib.request
 from collections import defaultdict
 
-from .. import prompts as P
+from . import prompts as P
 from collections import Counter
 
 from .base import BOOL, INT, STR, LongLived, brief, entity_values, enum, link_values, said, schema

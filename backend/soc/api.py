@@ -5,25 +5,48 @@ SOC_API_TOKEN environment variable is set; set it before exposing this beyond lo
 """
 import hmac
 import json
+import mimetypes
 import os
+import queue
 import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import prompts as P
-from .agents import shortlived as S
+from .agents import prompts as P, shortlived as S
+from .normalizer import normalize_batch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 SHORT_TYPES = [S.InfraAlertValidationAgent, S.TriageAgent, S.DomainInvestigatorAgent, S.ThreatHuntAgent, S.ExposureValidationAgent,
-               S.PatchPlannerAgent, S.ContainmentAgent, S.VerificationAgent, S.CaseReportAgent]
+               S.PatchPlannerAgent, S.ContainmentAgent, S.VerificationAgent, S.CaseReportAgent, S.ZeroDayMitigationAgent]
+
+
+def _query_filter(sql_base, params, qs, search_cols, extra_cols):
+    where, args = [], list(params)
+    for col, qk in extra_cols:
+        val = (qs.get(qk) or [''])[0].strip()
+        if val and val != 'all':
+            if qk == 'status' and val == 'open':
+                where.append(f"{col} != 'closed'")
+            else:
+                where.append(f"{col} = ?")
+                args.append(val)
+    q = (qs.get('q') or [''])[0].strip().lower()
+    if q and search_cols:
+        likes = ' OR '.join(f"LOWER(COALESCE({c}, '')) LIKE ?" for c in search_cols)
+        where.append(f"({likes})")
+        args.extend([f'%{q}%'] * len(search_cols))
+    if where:
+        sql_base += ' WHERE ' + ' AND '.join(where)
+    return sql_base, tuple(args)
 
 
 def make_handler(hub):
     store = hub.store
     token = os.environ.get('SOC_API_TOKEN', '')
-    # only these web pages may call the API from a browser (the console's own address by default)
     origins = set(hub.cfg.get('cors_origins', ['http://localhost:4173', 'http://127.0.0.1:4173']))
+    local_bind = hub.cfg.get('bind', '127.0.0.1') in ('127.0.0.1', 'localhost')
 
     class H(BaseHTTPRequestHandler):
         server_version = 'soc'
@@ -31,10 +54,17 @@ def make_handler(hub):
         def log_message(self, *a):   # the audit log lives in the store, not on stderr
             pass
 
+        def _origin_ok(self, origin):
+            if origin in origins:
+                return True
+            if local_bind and re.fullmatch(r'https?://(localhost|127\.0\.0\.1)(:\d+)?', origin):
+                return True
+            return False
+
         def send(self, code, body, ctype='application/json'):
             data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
             self.send_response(code)
-            self.send_header('Content-Type', ctype + ('; charset=utf-8' if 'json' in ctype or 'html' in ctype else ''))
+            self.send_header('Content-Type', ctype + ('; charset=utf-8' if ('json' in ctype or 'html' in ctype or 'javascript' in ctype or 'css' in ctype) else ''))
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
@@ -45,7 +75,7 @@ def make_handler(hub):
         def cors(self):
             origin = self.headers.get('Origin', '')
             self.send_header('Vary', 'Origin')
-            if origin in origins:
+            if origin and self._origin_ok(origin):
                 self.send_header('Access-Control-Allow-Origin', origin)
                 self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
@@ -57,47 +87,130 @@ def make_handler(hub):
             self.cors()
             self.end_headers()
 
+        def _serve_file(self, rel_path):
+            full = os.path.abspath(os.path.join(ROOT, rel_path.lstrip('/')))
+            if not full.startswith(ROOT) or not os.path.isfile(full):
+                return self.send(404, {'error': 'Not found'})
+            ctype, _ = mimetypes.guess_type(full)
+            if full.endswith('.js'):
+                ctype = 'application/javascript'
+            with open(full, 'rb') as f:
+                return self.send(200, f.read(), ctype or 'application/octet-stream')
+
+        def _stream_sse(self):
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+            self.send_header('Cache-Control', 'no-cache')
+            self.send_header('Connection', 'keep-alive')
+            self.cors()
+            self.end_headers()
+            sub = store.subscribe()
+            try:
+                hello = json.dumps({'kind': 'connected', 'ts': time.time(), 'processed': hub.processed})
+                self.wfile.write(f"data: {hello}\n\n".encode())
+                self.wfile.flush()
+                while not hub.stop.is_set():
+                    try:
+                        msg = sub.get(timeout=15)
+                        while True:
+                            try:
+                                msg = sub.get(timeout=0.12)
+                            except queue.Empty:
+                                break
+                        payload = json.dumps(msg, default=str)
+                        self.wfile.write(f"data: {payload}\n\n".encode())
+                        self.wfile.flush()
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                store.unsubscribe(sub)
+
         def do_GET(self):
             u = urlparse(self.path)
             qs = parse_qs(u.query)
-            limit = min(500, int(qs.get('limit', ['100'])[0] or 100))
+            limit = min(500, max(1, int(qs.get('limit', ['100'])[0] or 100)))
+            offset = max(0, int(qs.get('offset', ['0'])[0] or 0))
             p = u.path.rstrip('/') or '/'
             try:
                 if p == '/':
                     with open(os.path.join(HERE, 'live.html'), 'rb') as f:
                         return self.send(200, f.read(), 'text/html')
+                if p == '/console':
+                    return self._serve_file('index.html')
+                if p.startswith('/frontend/'):
+                    return self._serve_file(p)
+                if p == '/api/stream':
+                    return self._stream_sse()
                 if p == '/api/health':
-                    return self.send(200, dict(status='ok', uptime_seconds=int(time.time() - hub.started), queue=hub.q.qsize(), processed=hub.processed,
-                                               autonomy=hub.policy.autonomy, actions='live' if hub.cfg.get('execute') and hub.gateway.handlers else 'dry-run',
-                                               model=dict(enabled=hub.llm.enabled, name=hub.llm.model if hub.llm.enabled else None, note=hub.llm.why),
-                                               connectors=[c.info() for c in hub.connectors]))
+                    return self.send(200, dict(
+                        status='ok', engine=getattr(hub, 'engine', 'standard'), uptime_seconds=int(time.time() - hub.started), queue=hub.q.qsize(), processed=hub.processed,
+                        autonomy=hub.policy.autonomy, actions='live' if hub.cfg.get('execute') and hub.gateway.handlers else 'dry-run',
+                        model=dict(enabled=hub.llm.enabled, name=hub.llm.model if hub.llm.enabled else None, note=hub.llm.why),
+                        connectors=[c.info() for c in hub.connectors],
+                        ingest_sources=sorted(hub.ingest_stats.values(), key=lambda x: x['last_ts'] or 0, reverse=True),
+                        auth_required=bool(token),
+                    ))
+                if p == '/api/graph':
+                    if hasattr(hub, 'graph_info'):
+                        return self.send(200, hub.graph_info())
+                    return self.send(200, {'engine': 'standard', 'graphs': {}, 'recent_threads': []})
+                if p == '/api/config':
+                    return self.send(200, dict(
+                        autonomy=hub.policy.autonomy,
+                        execute=bool(hub.cfg.get('execute')),
+                        min_confidence_for_auto=hub.cfg.get('min_confidence_for_auto', 0.7),
+                        max_auto_actions_per_hour=hub.cfg.get('max_auto_actions_per_hour', 20),
+                        critical_assets=hub.cfg.get('critical_assets', []),
+                        decoys=hub.agents['deception'].decoys(),
+                        inventory=hub.cfg.get('inventory', []) + hub.agents['vuln'].mem('inventory', []),
+                        change_windows=hub.change_windows(),
+                        allowlist=hub.cfg.get('allowlist', []),
+                    ))
                 if p == '/api/agents':
-                    return self.send(200, dict(orchestrator=hub.info(), long_lived=[a.info() for a in hub.agents.values()],
-                                               short_lived=dict(types=[dict(name=t.name, role=t.role, mode=t.mode, time_limit_seconds=t.ttl) for t in SHORT_TYPES],
-                                                                active=list(hub.active.values()),
-                                                                recent=store.q('SELECT * FROM runs ORDER BY ts_start DESC LIMIT ?', (limit,)))))
+                    return self.send(200, dict(
+                        orchestrator=hub.info(),
+                        long_lived=[a.info() for a in hub.agents.values()],
+                        short_lived=dict(
+                            types=[dict(name=t.name, role=t.role, mode=t.mode, time_limit_seconds=t.ttl) for t in SHORT_TYPES],
+                            active=list(hub.active.values()),
+                            recent=store.q('SELECT * FROM runs ORDER BY ts_start DESC LIMIT ?', (limit,)),
+                        ),
+                    ))
                 if p == '/api/knowledge':
                     return self.send(200, dict(patterns=hub.agents['kb'].patterns()))
                 if p == '/api/prompts':
                     return self.send(200, dict(model_enabled=hub.llm.enabled, guard=P.GUARD, agents=P.BY_AGENT))
                 if p == '/api/alerts':
-                    return self.send(200, store.q('SELECT * FROM alerts ORDER BY ts DESC LIMIT ?', (limit,)))
+                    sql, args = _query_filter('SELECT * FROM alerts', (), qs, ('id', 'title', 'source', 'rule', 'entities', 'reason'),
+                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')))
+                    return self.send(200, store.q(sql + ' ORDER BY ts DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/cases':
-                    return self.send(200, store.q('SELECT * FROM cases ORDER BY opened DESC LIMIT ?', (limit,)))
+                    sql, args = _query_filter('SELECT * FROM cases', (), qs, ('id', 'title', 'entities', 'summary', 'report'),
+                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')))
+                    return self.send(200, store.q(sql + ' ORDER BY opened DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 m = re.fullmatch(r'/api/cases/([\w-]+)', p)
                 if m:
                     c = store.one('SELECT * FROM cases WHERE id=?', (m[1],))
                     if not c:
                         return self.send(404, {'error': 'No such case'})
-                    return self.send(200, dict(case=c, alerts=store.q('SELECT * FROM alerts WHERE case_id=? ORDER BY ts', (m[1],)),
-                                               events=store.q('SELECT * FROM events WHERE case_id=? ORDER BY id', (m[1],)),
-                                               actions=store.q('SELECT * FROM actions WHERE case_id=? ORDER BY ts', (m[1],)),
-                                               approvals=store.q('SELECT * FROM approvals WHERE case_id=? ORDER BY ts', (m[1],)),
-                                               agent_runs=store.q('SELECT * FROM runs WHERE case_id=? ORDER BY ts_start', (m[1],))))
+                    return self.send(200, dict(
+                        case=c,
+                        alerts=store.q('SELECT * FROM alerts WHERE case_id=? ORDER BY ts', (m[1],)),
+                        events=store.q('SELECT * FROM events WHERE case_id=? ORDER BY id', (m[1],)),
+                        actions=store.q('SELECT * FROM actions WHERE case_id=? ORDER BY ts', (m[1],)),
+                        approvals=store.q('SELECT * FROM approvals WHERE case_id=? ORDER BY ts', (m[1],)),
+                        agent_runs=store.q('SELECT * FROM runs WHERE case_id=? ORDER BY ts_start', (m[1],)),
+                    ))
                 if p == '/api/events':
-                    return self.send(200, store.q('SELECT * FROM events ORDER BY id DESC LIMIT ?', (limit,)))
+                    sql, args = _query_filter('SELECT * FROM events', (), qs, ('agent', 'event', 'message', 'case_id'), (('level', 'level'),))
+                    return self.send(200, store.q(sql + ' ORDER BY id DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/findings':
-                    return self.send(200, store.q('SELECT * FROM findings ORDER BY ts DESC LIMIT ?', (limit,)))
+                    sql, args = _query_filter('SELECT * FROM findings', (), qs, ('id', 'title', 'detail', 'agent', 'entities'),
+                                              (('kind', 'kind'), ('severity', 'severity'), ('status', 'status')))
+                    return self.send(200, store.q(sql + ' ORDER BY ts DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/approvals':
                     return self.send(200, store.q('SELECT * FROM approvals ORDER BY ts DESC LIMIT ?', (limit,)))
                 if p == '/api/actions':
@@ -109,23 +222,51 @@ def make_handler(hub):
         def do_POST(self):
             if token and not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token):
                 return self.send(401, {'error': 'Missing or wrong bearer token'})
-            if 'json' not in self.headers.get('Content-Type', ''):   # also stops cross-site form posts
+            ctype = self.headers.get('Content-Type', '')
+            if 'json' not in ctype and 'text/plain' not in ctype:   # also stops cross-site form posts
                 return self.send(415, {'error': 'Send application/json'})
             try:
                 n = int(self.headers.get('Content-Length', 0))
                 if n > 2_000_000:
                     return self.send(413, {'error': 'Body too large'})
-                body = json.loads(self.rfile.read(n) or b'{}')
+                raw_bytes = self.rfile.read(n) or b'{}'
+                if 'text/plain' in ctype:
+                    body = raw_bytes.decode('utf-8')
+                else:
+                    body = json.loads(raw_bytes)
             except ValueError:
                 return self.send(400, {'error': 'Body is not valid JSON'})
             p = urlparse(self.path).path.rstrip('/')
             by = str(body.get('by', 'analyst'))[:60] if isinstance(body, dict) else 'analyst'
             try:
-                if p == '/api/alerts':
-                    items = body if isinstance(body, list) else [body]
-                    if len(items) > 500:
+                if p in ('/api/alerts', '/api/logs/ingest'):
+                    alerts, fmts = normalize_batch(body)
+                    if len(alerts) > 500:
                         return self.send(413, {'error': 'At most 500 alerts per request'})
-                    return self.send(202, {'accepted': [hub.ingest(i) for i in items]})
+                    accepted, deduped = [], 0
+                    for item in alerts:
+                        aid, is_dup = hub.ingest_tracked(item)
+                        if is_dup:
+                            deduped += 1
+                        accepted.append(aid)
+                    return self.send(202, {'accepted': accepted, 'normalized_count': len(accepted), 'deduplicated': deduped, 'formats': fmts})
+                if p == '/api/connectors/poll':
+                    polled, exposures = 0, 0
+                    for c in hub.connectors:
+                        if c.connected:
+                            for raw in c.poll():
+                                hub.ingest(raw)
+                                polled += 1
+                            for ex in c.exposures():
+                                if hub.finding(hub.agents['vuln'], 'exposure', ex['key'], ex['title'], ex['severity'], ex['entities'], ex['detail']):
+                                    exposures += 1
+                    store.event('INFO', by, 'connectors.polled', f'Manual cloud poll: {polled} alerts, {exposures} new exposures')
+                    return self.send(200, {'polled': polled, 'exposures': exposures, 'connectors': [c.info() for c in hub.connectors]})
+                if p == '/api/proactive/run':
+                    if hasattr(hub, 'run_proactive_cycle'):
+                        res = hub.run_proactive_cycle()
+                        return self.send(200, {'ok': True, 'cycle_id': res.get('cycle_id'), 'results': res.get('results', [])})
+                    return self.send(400, {'error': 'Proactive LangGraph cycle requires langgraph engine'})
                 m = re.fullmatch(r'/api/approvals/([\w-]+)', p)
                 if m:
                     if body.get('decision') not in ('approve', 'decline'):
@@ -170,7 +311,16 @@ def make_handler(hub):
     return H
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        import sys
+        err = sys.exc_info()[1]
+        if isinstance(err, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def serve(hub):
-    srv = ThreadingHTTPServer((hub.cfg.get('bind', '127.0.0.1'), int(hub.cfg.get('port', 8787))), make_handler(hub))
-    srv.daemon_threads = True
-    return srv
+    return _Server((hub.cfg.get('bind', '127.0.0.1'), int(hub.cfg.get('port', 8787))), make_handler(hub))

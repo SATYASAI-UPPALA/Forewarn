@@ -5,11 +5,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime
 
-from .agents import longlived as L, shortlived as S
-from .connectors import AWSConnector, AzureConnector
-from .llm import LLM
-from .policy import Gateway, Policy
-from .store import Store
+from . import longlived as L, shortlived as S
+from ..connectors import AWSConnector, AzureConnector
+from ..llm import LLM
+from ..policy import Gateway, Policy
+from ..store import Store
 
 SEVERITIES = ['low', 'medium', 'high', 'critical']
 CATEGORIES = {'identity', 'cloud', 'workload', 'endpoint', 'network', 'email', 'data', 'deception', 'infra', 'other'}
@@ -49,6 +49,9 @@ class Orchestrator:
         self.tick_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='tick')
         self.slots = threading.Semaphore(cfg.get('max_short_lived', 8))
         self.active = {}
+        self._dedup_lock = threading.Lock()
+        self._ext_seen = {}      # ext_id -> alert_id (bounded LRU-style)
+        self.ingest_stats = {}   # source -> {count, last_ts, format}
 
     def start(self):
         self.store.x("UPDATE runs SET status='interrupted', ts_end=? WHERE status='running'", (time.time(),))
@@ -90,22 +93,54 @@ class Orchestrator:
         return self.cfg.get('change_windows', []) + self.store.mem_get('hub', 'change_windows', [])
 
     # ------------------------------------------------------------ intake
+    @staticmethod
+    def _ext_key(raw_meta):
+        if not isinstance(raw_meta, dict):
+            return None
+        for k in ('eventID', 'guardduty_id', 'defender_id', 'securityhub_id', 'correlationId', 'insertId', 'document_id', 'uuid', 'id'):
+            v = raw_meta.get(k)
+            if v:
+                return f"{k}:{v}"
+        return None
+
     def ingest(self, raw):
+        aid, _ = self.ingest_tracked(raw)
+        return aid
+
+    def ingest_tracked(self, raw):
+        """Ingest a normalized alert, returning (alert_id, was_deduplicated)."""
         if not isinstance(raw, dict) or not str(raw.get('title', '')).strip():
             raise ValueError('An alert needs at least a title')
+        raw_meta = raw.get('raw') or {}
+        ext_key = self._ext_key(raw_meta)
+        if ext_key:
+            with self._dedup_lock:
+                if ext_key in self._ext_seen:
+                    return self._ext_seen[ext_key], True
         ts = raw.get('ts')
         if isinstance(ts, str):
             ts = datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
         sev = str(raw.get('severity', 'medium')).lower()
         cat = str(raw.get('category', 'other')).lower()
         ents = {k: str(v)[:200] for k, v in (raw.get('entities') or {}).items() if k in ENTITY_KEYS and v}
-        a = dict(id=self.store.new_id('ALR'), ts=float(ts) if ts else time.time(), source=str(raw.get('source', 'api'))[:80],
+        src = str(raw.get('source', 'api'))[:80]
+        a = dict(id=self.store.new_id('ALR'), ts=float(ts) if ts else time.time(), source=src,
                  rule=str(raw.get('rule') or raw['title'])[:160], severity=sev if sev in SEVERITIES else 'medium',
                  category=cat if cat in CATEGORIES else 'other', title=str(raw['title'])[:300], description=str(raw.get('description', ''))[:4000],
-                 entities=ents, raw=raw.get('raw') or {}, case_id=None, status='new', verdict=None, confidence=None, reason=None)
+                 entities=ents, raw=raw_meta, case_id=None, status='new', verdict=None, confidence=None, reason=None)
         self.store.insert('alerts', a)
+        with self._dedup_lock:
+            if ext_key:
+                if len(self._ext_seen) > 10000:
+                    self._ext_seen.clear()
+                self._ext_seen[ext_key] = a['id']
+            st = self.ingest_stats.setdefault(src, {'source': src, 'count': 0, 'last_ts': None, 'format': raw_meta.get('format', 'native')})
+            st['count'] += 1
+            st['last_ts'] = time.time()
+            if raw_meta.get('format'):
+                st['format'] = raw_meta['format']
         self.q.put(('alert', a['id']))
-        return a['id']
+        return a['id'], False
 
     def finding(self, agent, kind, key, title, severity, entities, detail):
         """A proactive agent reports something. Returns the id if it is new."""

@@ -7,7 +7,7 @@ model returns can name an action; the playbook and the policy engine do that.
 import json
 import os
 
-from .prompts import GUARD
+from .agents.prompts import GUARD
 
 
 class LLM:

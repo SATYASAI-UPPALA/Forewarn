@@ -1,4 +1,10 @@
-# The service itself runs on the Python standard library.
-anthropic>=2.21        # optional: lets agents reason with Claude instead of fixed rules
-# boto3                # optional: AWS connector (GuardDuty, CloudTrail, security groups)
-# azure-identity       # optional: Azure connector (Defender for Cloud alerts)
+# Core multi-agent graph orchestration & SQLite checkpointing
+langgraph>=1.0
+langgraph-checkpoint-sqlite>=3.0
+
+# LLM reasoning (Claude structured outputs)
+anthropic>=2.21
+
+# Cloud connectors (AWS GuardDuty/CloudTrail/EC2 & Azure Defender/Entra)
+boto3>=1.34
+azure-identity>=1.15

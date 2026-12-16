@@ -3,7 +3,7 @@ import re
 import time
 from collections import defaultdict
 
-from .. import prompts as P
+from . import prompts as P
 from .base import BOOL, STR, ShortLived, brief, entity_values, enum, link_values, said, schema
 
 CVE = re.compile(r'CVE-\d{4}-\d{4,7}', re.I)
@@ -171,6 +171,14 @@ class ThreatHuntAgent(ShortLived):
                     for c in set(CVE.findall(r['title'] + ' ' + (r['description'] or ''))):
                         if self.hub.call('intel', 'kev_lookup', c):
                             hits.append((f"{c}:{r['entities'].get('host', '')}", r['entities'], f"{r['id']} mentions {c}, which is in the exploited catalogue, and was not confirmed malicious"))
+        elif h == 'sibling-exposure':
+            src_rule = self.ctx.get('rule', '')
+            src_cat = self.ctx.get('category', '')
+            src_host = self.ctx.get('host', '')
+            for r in rows:
+                h_other = (r['entities'] or {}).get('host')
+                if h_other and h_other != src_host and (r['rule'] == src_rule or r['category'] == src_cat):
+                    hits.append((f"sib:{h_other}:{r['id']}", r['entities'], f"Sibling host {h_other} raised related {r['category']} alert {r['id']} ({r['rule']})"))
         reviews = {}
         if hits:   # the model ranks the hits and says what to check first; every hit is still recorded
             v = self.hub.llm.ask(P.HUNT, dict(hypothesis=h, hits=[dict(index=i, entities=e, detail=d) for i, (_, e, d) in enumerate(hits[:20])]),
@@ -284,3 +292,60 @@ class CaseReportAgent(ShortLived):
             + ('; '.join(f"{a['action']} on {a['target']} ({a['result']}, allowed by {a['allowed_by']})" for a in acts) or 'none') + '.')
         self.store.update('cases', self.case_id, report=text)
         return dict(summary=text)
+
+
+ZERO_DAY_SCHEMA = schema(mitigation=STR, rollback=STR, check_siblings=STR)
+
+
+class ZeroDayMitigationAgent(ShortLived):
+    name = 'Zero-Day Mitigation Agent'
+    role = 'Designs a reversible virtual patch and identifies sibling assets when a confirmed threat has no CVE.'
+    ttl = 45
+
+    def run(self):
+        a = self.ctx['alert']
+        e = a.get('entities') or {}
+        target = e.get('host') or e.get('resource') or e.get('ip') or e.get('user') or self.case_id
+        assets = self.store.mem_get('Asset and Telemetry Agent', 'assets', {})
+        prefix = str(target).rsplit('-', 1)[0] if '-' in str(target) else str(target)
+        siblings = sorted(k for k in assets if k != target and prefix and prefix in k)[:10]
+
+        if a['category'] in ('workload', 'endpoint', 'deception'):
+            mitigation = f"Deploy temporary WAF/egress block on {target}, restrict outbound traffic, and disable the abused endpoint until vendor patch exists."
+            rollback = f"Remove the temporary WAF/egress rule for {target} after clean-image rebuild and vendor patch verification."
+        elif a['category'] == 'network':
+            mitigation = f"Apply temporary ingress/egress deny rule for {e.get('ip') or target} and rate-limit the targeted port."
+            rollback = f"Delete the temporary firewall rule once traffic normalizes and exposure is patched."
+        else:
+            mitigation = f"Apply temporary least-privilege restriction and conditional access block on {target} until root flaw is patched."
+            rollback = f"Restore previous policy/role rule for {target} after vendor fix verification."
+        sib_note = f"Check sibling assets ({', '.join(siblings)}) for matching behavior." if siblings else 'Hunt across peer hosts in the same environment for matching rule/process activity.'
+
+        v = self.think(
+            P.ZERO_DAY,
+            lambda: dict(
+                case_id=self.case_id,
+                alert=brief(a),
+                investigations=self.ctx.get('investigations', []),
+                target=target,
+                sibling_candidates=siblings,
+            ),
+            ZERO_DAY_SCHEMA,
+            effort='medium',
+        )
+        if v:
+            mitigation = str(v.get('mitigation') or mitigation)[:500]
+            rollback = str(v.get('rollback') or rollback)[:300]
+            sib_note = str(v.get('check_siblings') or sib_note)[:300]
+
+        self.hub.finding(
+            self,
+            'zero-day-watch',
+            f'zeroday:{self.case_id}:{target}',
+            f'Virtual patch active on {target} (no CVE yet)',
+            a.get('severity', 'high'),
+            {'host': e.get('host'), 'resource': e.get('resource'), 'ip': e.get('ip')},
+            f"Mitigation: {mitigation} Rollback: {rollback} Siblings: {sib_note}",
+        )
+        return dict(target=target, mitigation=mitigation, rollback=rollback, siblings=siblings,
+                    summary=f"Virtual patch planned for {target} (pending vendor CVE): {mitigation}")
