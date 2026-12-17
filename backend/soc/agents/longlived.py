@@ -193,9 +193,17 @@ class AssetTelemetryAgent(LongLived):
                                                          open_cases=self.store.q("SELECT id, title, category, entities FROM cases WHERE status!='closed' LIMIT 15")))
                 self.hub.finding(self, 'blind-spot', f"silent:{name}:{int(s['last'])}", f'Log source "{name}" has gone silent', 'medium', {},
                                  f"Last event {int((now - s['last']) / 60)} minutes ago; expected at least one every {int(limit)} minutes." + (' ' + said(v, n=600) if v else ''))
+        try:
+            from ..discovery import run_discovery_cycle
+            from ..knowledge_graph import build_knowledge_graph
+            run_discovery_cycle(self.hub, queue_hitl=False)
+            kg = build_knowledge_graph(self.hub)
+            kg_note = f", Knowledge Graph synced ({kg['node_count']} nodes, {kg['chain_count']} chains)"
+        except Exception:
+            kg_note = ''
         self.remember('sources', self.sources)
         self.remember('assets', self.assets)
-        self.note(f'{len(self.assets)} assets and {len(self.sources)} log sources tracked' + (f', {polled} alerts pulled from cloud' if polled else ''))
+        self.note(f'{len(self.assets)} assets and {len(self.sources)} log sources tracked' + (f', {polled} alerts pulled from cloud' if polled else '') + kg_note)
 
 
 class ThreatIntelAgent(LongLived):
@@ -315,6 +323,13 @@ class IdentityBehaviourAgent(LongLived):
         h = self.base.get('host:' + str(e.get('host')))
         if h and h['n'] >= need and alert['rule'] not in h['rules']:
             out.append(f"First time \"{alert['rule']}\" has fired on {e['host']}")
+        try:
+            from ..knowledge_graph import query_entity_context
+            kg_ctx = query_entity_context(self.hub, e)
+            if kg_ctx.get('crown_jewel_touched') and out:
+                out.append(f"Knowledge Graph: entity connects to crown jewel(s) ({', '.join(kg_ctx.get('matched_assets') or ['critical target'])})")
+        except Exception:
+            pass
         if out:
             v = self.think(P.BEHAVIOUR, lambda: dict(alert=brief(alert), departures=out, baseline=dict(
                 user=u and dict(observations=u['n'], countries=u['countries'], addresses_used=len(u['ips']), active_hours_utc=[i for i, c in enumerate(u['hours']) if c]),
@@ -353,7 +368,9 @@ class AttackPathAgent(LongLived):
     interval = 300
 
     def tick(self):
-        crit = set(self.cfg.get('critical_assets', []))
+        from ..knowledge_graph import build_knowledge_graph
+        kg = self.store.mem_get('knowledge_graph', 'graph') or build_knowledge_graph(self.hub)
+        crit = set(self.cfg.get('critical_assets', [])) | set(kg.get('crown_jewel_names', []))
         items = [(f['id'], f['title'], set(link_values(f['entities']))) for f in self.store.q("SELECT * FROM findings WHERE status='open' AND kind!='attack-path'")]
         items += [(c['id'], c['title'], set(link_values(c['entities']))) for c in self.store.q("SELECT * FROM cases WHERE status!='closed'")]
         new = 0
@@ -379,7 +396,19 @@ class AttackPathAgent(LongLived):
                             seen.add(it[0])
                             nxt.append(path + [it])
                 frontier = nxt
-        self.note(f'Modelled {len(items)} open weaknesses and cases against {len(crit)} critical assets' + (f', {new} new paths' if new else ''))
+        for ch in kg.get('chains', [])[:8]:
+            key = f"kg:{ch['entry_id']}>{ch['target_id']}"
+            if self.is_new(key):
+                new += bool(self.hub.finding(
+                    self,
+                    'attack-path',
+                    key,
+                    f"Knowledge Graph path ({ch['hops']} hops) reaches {ch['target_label']}",
+                    'high',
+                    {'resource': ch['target_label']},
+                    f"Discovered asset graph chain: {ch['summary']} (relations: {' -> '.join(ch.get('rels', []))}).",
+                ))
+        self.note(f"Modelled {len(items)} items & {kg.get('chain_count', 0)} Knowledge Graph chains across {len(crit)} critical/crown assets" + (f', {new} new paths' if new else ''))
 
 
 class DeceptionAgent(LongLived):

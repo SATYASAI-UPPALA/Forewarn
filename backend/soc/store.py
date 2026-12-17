@@ -16,7 +16,10 @@ CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, ts REAL, case_id TEXT,
   status TEXT, decided_by TEXT, decided_ts REAL);
 CREATE TABLE IF NOT EXISTS actions(id TEXT PRIMARY KEY, ts REAL, case_id TEXT, action TEXT, target TEXT, mode TEXT,
   allowed_by TEXT, result TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, ts_start REAL, ts_end REAL, agent TEXT, case_id TEXT, status TEXT, summary TEXT);
+CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, ts_start REAL, ts_end REAL, agent TEXT, case_id TEXT, status TEXT, summary TEXT,
+  parent_id TEXT, depth INTEGER, question TEXT);
+CREATE TABLE IF NOT EXISTS kg_nodes(id TEXT PRIMARY KEY, type TEXT, label TEXT, attrs TEXT, first_seen REAL, last_seen REAL);
+CREATE TABLE IF NOT EXISTS kg_edges(src TEXT, rel TEXT, dst TEXT, count INTEGER, first_seen REAL, last_seen REAL, attrs TEXT, PRIMARY KEY(src, rel, dst));
 CREATE TABLE IF NOT EXISTS findings(id TEXT PRIMARY KEY, ts REAL, agent TEXT, kind TEXT, key TEXT UNIQUE, title TEXT, severity TEXT,
   entities TEXT, detail TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS memory(agent TEXT, key TEXT, value TEXT, updated REAL, PRIMARY KEY(agent, key));
@@ -36,6 +39,11 @@ class Store:
         self._sub_lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
+            for col in ('parent_id TEXT', 'depth INTEGER', 'question TEXT'):   # older databases
+                try:
+                    self.db.execute('ALTER TABLE runs ADD COLUMN ' + col)
+                except sqlite3.OperationalError:
+                    pass
             self.db.commit()
 
     def subscribe(self):

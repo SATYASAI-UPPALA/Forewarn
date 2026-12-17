@@ -4,6 +4,7 @@ export const ICONS = {
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   live: 'M3 12h4l3-8 4 16 3-8h4',
   prealert: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  discovery: 'M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l6-6',
   findings: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   investigation: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   paths: 'M5 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM15 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM5 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM9 7l6 4M9 17l6-4',
@@ -22,8 +23,8 @@ export const ICONS = {
   lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v10H5z',
   sun: 'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
   moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
-  play: 'M6 4l14 8-14 8z',
-  pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+  play: 'M7.5 4.5l13 7.5-13 7.5z',
+  pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
   refresh: 'M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5',
   cloud: 'M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z',
   sparkles: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
@@ -31,10 +32,21 @@ export const ICONS = {
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.41 1.15H21a2 2 0 1 1 0 4h-.09c-.64.12-1.15.55-1.41 1.15z',
 };
 
+const FILLABLE_ICONS = new Set(['overview', 'prealert', 'onboarding', 'cloud', 'play', 'pause', 'moon', 'sparkles']);
+const DIRECTIONAL_ICONS = new Set(['baseline', 'kb', 'logs', 'play']);
+
 export function Icon({ name, className = '' }) {
   const d = ICONS[name] || ICONS.overview;
+  const cls = [
+    'ic',
+    FILLABLE_ICONS.has(name) ? 'ic-fillable' : '',
+    DIRECTIONAL_ICONS.has(name) ? 'ic-dir' : '',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
   return html`
-    <svg className=${`ic ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className=${cls} viewBox="0 0 24 24" aria-hidden="true">
       ${name === 'sun' ? html`<circle cx="12" cy="12" r="4" />` : null}
       <path d=${d} />
     </svg>

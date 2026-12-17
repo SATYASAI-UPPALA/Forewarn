@@ -1,5 +1,6 @@
 import { html } from '../lib/html.js';
 import { Icon } from '../lib/icons.js';
+import { PREVENTION_SCENARIOS } from '../data/demoData.js';
 import { cap, lt, words } from '../lib/format.js';
 import { EmptyState, Panel, SeverityPill } from '../components/Common.js';
 import { AgentFlowDiagram } from '../components/AgentFlowDiagram.js';
@@ -9,17 +10,25 @@ export function PrealertView({
   liveData,
   demoState,
   demoPaused,
+  tenant = 't1',
   flowModel,
   selectedAgent,
   onSelectAgent,
   onToggleAutonomy,
   onRunProactive,
+  onRunScenario,
   onGoView,
 }) {
   if (isLive) {
     if (!liveData) return html`<${Panel}><${EmptyState} text="Waiting for backend telemetry..." /></${Panel}>`;
     const d = liveData;
     const pro = d.agents.long_lived.filter((a) => a.mode === 'proactive');
+    const prev = d.prevent;
+    const prevReady = prev && prev.ready && prev.ready.baseline && prev.scans > 0;
+    const prevScRunning = prev && prev.scenario && prev.scenario.running;
+    const prevPreds = (prev && prev.predictions) || [];
+    const prevHandled = Object.fromEntries(((prev && prev.handled) || []).map((h) => [h.actor, h]));
+    const prevApp = (prev && prev.app) || null;
     const on = !!(d.health && d.health.autonomy);
     const bounds = [
       ['Unknown actions are refused', 'An agent can only ask for an action the policy engine knows.'],
@@ -34,10 +43,93 @@ export function PrealertView({
         <${Panel}
           title="Agent flow"
           sub="Fed live by the LangGraph hub. Click any agent or policy engine to inspect its logs and capabilities."
-          end=${onRunProactive ? html`<button className="btn btn-sm" onClick=${onRunProactive}>Run proactive LangGraph wave</button>` : null}
+          end=${html`
+            <div className="livebar-acts">
+              ${onRunProactive ? html`<button className="btn btn-sm" onClick=${onRunProactive}>Run proactive LangGraph wave</button>` : null}
+              ${prev && onRunScenario
+                ? html`
+                    <button className="btn btn-ghost btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('privileged')}>▶ Admin takeover</button>
+                    <button className="btn btn-ghost btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('external')}>▶ External CVE</button>
+                    <button className="btn btn-ghost btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('webshell')}>▶ Web-shell attack</button>
+                  `
+                : null}
+            </div>
+          `}
         >
           <${AgentFlowDiagram} model=${flowModel} selectedAgent=${selectedAgent} onSelectAgent=${onSelectAgent} />
         </${Panel}>
+
+        ${prev
+          ? html`
+              <div className="g">
+                <${Panel}
+                  className="c7"
+                  title="Preemptive Behaviour Predictions & Path Cutting"
+                  sub=${`BehaviourPredictionAgent (2s) · ${(prev.kpis || {}).baselines || 0} mature baselines · ${(prev.kpis || {}).prevented || 0} attacks prevented`}
+                >
+                  ${prevPreds.filter((p) => p.probability >= 0.3 || prevHandled[p.actor]).length
+                    ? html`
+                        <div className="sc-grid">
+                          ${prevPreds
+                            .filter((p) => p.probability >= 0.3 || prevHandled[p.actor])
+                            .slice(0, 4)
+                            .map((p) => {
+                              const h = prevHandled[p.actor];
+                              const isPrev = p.prevented || (h && h.status === 'prevented');
+                              return html`
+                                <div key=${p.actor} className="sc-card">
+                                  <div className="sc-top">
+                                    <span className=${`pill ${isPrev ? 'tone-green' : p.probability >= 0.6 ? 'tone-red' : 'tone-orange'}`}>
+                                      ${isPrev ? 'PREVENTED' : p.probability >= 0.6 ? 'IMMINENT' : 'WATCHING'}
+                                    </span>
+                                    <span className="num" style=${{ fontSize: '12px' }}>${Math.round(p.probability * 100)}% prob</span>
+                                  </div>
+                                  <b>${p.actor} → ${p.target || (h && h.pred && h.pred.target) || 'Critical Asset'}</b>
+                                  <p>Next: ${p.tactic} (${p.technique_id} ${p.technique})${isPrev ? ' · Path severed before execution' : ` · ETA ~${p.eta_minutes}m`}</p>
+                                  ${(p.path || []).length
+                                    ? html`<small className="num">${(p.path || []).join(' → ')}</small>`
+                                    : null}
+                                </div>
+                              `;
+                            })}
+                        </div>
+                      `
+                    : html`<${EmptyState} text="Watching behaviour baselines. Trigger any scenario button above to watch live MITRE attack-path prediction and preemptive blocking." />`}
+                </${Panel}>
+
+                <${Panel}
+                  className="c5"
+                  title="Runtime Guard · Payments API"
+                  sub=${`400 ms live process & request monitor · 15-min clean restore SLA`}
+                  end=${prevApp ? html`<span className=${`pill ${prevApp.state === 'healthy' ? 'tone-green' : 'tone-orange'}`}>${cap(prevApp.state)}</span>` : null}
+                >
+                  ${prevApp
+                    ? html`
+                        <ul className="rowlist">
+                          <li>
+                            <span>Target endpoint<small>${prevApp.url} · pid ${prevApp.pid || '—'} · port ${prevApp.port}</small></span>
+                            <span className="ok">${cap(prevApp.state)}</span>
+                          </li>
+                          ${prevApp.incident
+                            ? html`
+                                <li>
+                                  <span>Latest containment<small>${prevApp.incident.restored ? `Clean image restored in ${Math.round(prevApp.incident.mttr)}s MTTR` : 'Compromise contained — restoring inside SLA'}</small></span>
+                                  <span className="ok">${prevApp.incident.ok ? 'SLA met' : 'Active'}</span>
+                                </li>
+                              `
+                            : html`
+                                <li>
+                                  <span>Autonomous kill & restore<small>Trigger ▶ Web-shell attack above to test millisecond stop + clean restore</small></span>
+                                  <span className="ok">Armed</span>
+                                </li>
+                              `}
+                        </ul>
+                      `
+                    : html`<${EmptyState} text="Runtime Guard initializing..." />`}
+                </${Panel}>
+              </div>
+            `
+          : null}
 
         <div className="g">
           <${Panel} className="c12" title="Proactive agents" sub=${`${pro.length} long-lived agents on the hub's schedule`}>
@@ -93,9 +185,27 @@ export function PrealertView({
         <div className="g">
           <${Panel}
             className="c12"
-            title=${html`<span><span className="tone-blue" style=${{ display: 'inline-flex', verticalAlign: '-4px', marginRight: '8px' }}><${Icon} name="bound" /></span>Bounded autonomy</span>`}
-            sub="The limits the policy engine enforces"
+            title=${html`<span><span className="tone-blue" style=${{ display: 'inline-flex', verticalAlign: '-4px', marginRight: '8px' }}><${Icon} name="bound" /></span>Bounded autonomy · 3-Level Prevention Policy</span>`}
+            sub="Deterministic code guardrails separating intelligence from execution"
           >
+            ${((d.config && d.config.autonomy_tiers) || []).length
+              ? html`
+                  <div className="sc-grid" style=${{ marginBottom: '14px' }}>
+                    ${d.config.autonomy_tiers.map(
+                      (t) => html`
+                        <div key=${t.tier} className="sc-card">
+                          <div className="sc-top">
+                            <span className=${`pill ${t.tier === 1 ? 'tone-green' : t.tier === 2 ? 'tone-blue' : 'tone-orange'}`}>Level ${t.tier}</span>
+                            <span className="num" style=${{ fontSize: '11.5px', color: 'var(--dim)' }}>${t.actions.length} actions</span>
+                          </div>
+                          <b>${t.name}</b>
+                          <p>${t.rule}</p>
+                        </div>
+                      `
+                    )}
+                  </div>
+                `
+              : null}
             <ul className="rowlist">
               ${bounds.map(
                 ([title, desc]) => html`
@@ -167,8 +277,51 @@ export function PrealertView({
     `;
   };
 
+  const tenantLabel = tenant === 't2' ? 'Asteria Retail' : 'Meridian Bank';
+  const scRun = S.scenariosRun || {};
+
   return html`
     <div>
+      ${onRunScenario
+        ? html`
+            <div className="g" style=${{ marginBottom: '16px' }}>
+              <${Panel}
+                className="c12"
+                title=${`Autonomous Prevention Scenarios · ${tenantLabel}`}
+                sub="Trigger multi-agent prevention across Attack Paths, Shadow AI, Zero-Day Virtual Patching, Deception & Supply Chain"
+                end=${html`<button className="btn btn-sm" onClick=${() => onRunScenario('all')}>
+                  <${Icon} name="sparkles" />
+                  Prevent all 5 scenarios
+                </button>`}
+              >
+                <div className="sc-grid">
+                  ${PREVENTION_SCENARIOS.map(
+                    (sc) => html`
+                      <div key=${sc.id} className=${`sc-card tone-${sc.tone} ${scRun[sc.id] ? 'done' : ''}`}>
+                        <div className="sc-top">
+                          <span className=${`pill tone-${sc.tone}`}>${sc.badge}</span>
+                          ${scRun[sc.id] ? html`<span className="ok">Prevented</span>` : html`<span className="note">Ready</span>`}
+                        </div>
+                        <b>${sc.label}</b>
+                        <p>${sc.desc}</p>
+                        <div className="sc-foot">
+                          <small>${sc.agents.length} agents</small>
+                          <button
+                            className=${`btn btn-sm ${scRun[sc.id] ? 'btn-ghost' : ''}`}
+                            onClick=${() => onRunScenario(sc.id)}
+                          >
+                            ${scRun[sc.id] ? 'Re-run' : 'Prevent with agents'}
+                          </button>
+                        </div>
+                      </div>
+                    `
+                  )}
+                </div>
+              </${Panel}>
+            </div>
+          `
+        : null}
+
       <${Panel}
         title="Agent flow before an alert"
         sub="How each capability turns raw signals into action. A lane lights up once its agent has acted."

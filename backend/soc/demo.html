@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forewarn · Preventive SOC (live)</title>
+<style>
+:root{--bg:#f4f6fb;--panel:#ffffff;--panel2:#fafbfe;--line:#e3e8f1;--txt:#0f172a;--mut:#5b6880;--dim:#8a96ab;
+--red:#e11d48;--amb:#d97706;--grn:#059669;--blu:#2563eb;--vio:#7c3aed;--cyn:#0891b2;--pnk:#db2777}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:#fff;box-shadow:0 1px 0 #eef1f7}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:.3px}
+.logo i{width:26px;height:26px;border-radius:8px;background:conic-gradient(from 200deg,#06b6d4,#7c3aed,#db2777,#06b6d4);display:inline-block;box-shadow:0 4px 14px #7c3aed33}
+.logo small{color:var(--mut);font-weight:500;font-size:12px}
+.pill{padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut);font-size:12px;white-space:nowrap;background:#fff}
+.pill.live{color:var(--grn);border-color:#a7f3d0;background:#ecfdf5}.pill.live:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--grn);margin-right:6px;animation:pulse 1.4s infinite}
+.sp{flex:1}
+button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid #cfd8e6;background:#fff;color:var(--txt);padding:7px 13px;font-weight:600;transition:.15s}
+button:hover{border-color:var(--blu);background:#f0f5ff}button:disabled{opacity:.45;cursor:not-allowed}
+button.atk{border-color:#fecdd3;background:#fff1f2;color:#9f1239}button.atk:hover{border-color:var(--red);background:#ffe4e6}
+a{color:var(--blu);text-decoration:none}
+.kpis{display:grid;grid-template-columns:repeat(10,1fr);gap:10px;padding:12px 18px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;position:relative;overflow:hidden;box-shadow:0 1px 2px #0f172a0a}
+.kpi b{display:block;font-size:22px;font-weight:700;letter-spacing:.3px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
+.kpi.hot b{color:var(--red)}.kpi.good b{color:var(--grn)}.kpi.vio b{color:var(--vio)}
+.kpi.flash{animation:flash 1.2s}
+main{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;padding:12px 18px 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-shadow:0 1px 3px #0f172a0d}
+.card h3{margin:0;padding:10px 14px;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--mut);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;background:#fbfcfe}
+.card h3 em{font-style:normal;color:var(--dim);text-transform:none;letter-spacing:0;font-weight:400}
+.card .body{padding:10px 14px;overflow:auto;min-height:0;flex:1}
+.c7{grid-column:span 7}.c5{grid-column:span 5}.c4{grid-column:span 4}.c3{grid-column:span 3}.c12{grid-column:span 12}
+#graphWrap{position:relative;height:560px;background:radial-gradient(circle at 50% 40%,#ffffff,#f6f8fc)}canvas{display:block;width:100%;height:100%}
+.legend{position:absolute;left:10px;bottom:8px;display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mut);background:#ffffffe6;padding:6px 9px;border-radius:9px;border:1px solid var(--line)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#tip{position:absolute;pointer-events:none;background:#fff;border:1px solid #d5dde9;border-radius:10px;padding:9px 11px;font-size:12px;max-width:300px;display:none;box-shadow:0 10px 30px #0f172a22;z-index:5}
+#tip h4{margin:0 0 4px;font-size:13px}#tip .k{color:var(--mut)}
+.pred{border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:10px;background:var(--panel2);position:relative}
+.pred.hot{border-color:#fda4af;background:#fff7f8;box-shadow:0 0 0 3px #e11d4812}
+.pred.ok{border-color:#a7f3d0;background:#f6fefa;box-shadow:0 0 0 3px #05966910}
+.pred .top{display:flex;align-items:center;gap:10px}
+.pred .who{font-weight:700;font-size:14px}.pred .role{color:var(--mut);font-size:12px}
+.prob{margin-left:auto;text-align:right}.prob b{font-size:22px;font-variant-numeric:tabular-nums}.prob span{display:block;color:var(--mut);font-size:11px}
+.chain{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin:10px 0 8px}
+.st{height:30px;border-radius:7px;background:#f1f4f9;border:1px solid #e3e8f1;font-size:9.5px;color:var(--dim);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;padding:2px}
+.st.seen{background:#ffe4e6;border-color:#fda4af;color:#9f1239;font-weight:600}
+.st.next{border-color:var(--amb);color:var(--amb);background:#fffbeb;animation:glow 1.2s infinite;font-weight:600}
+.st.cut{border-color:var(--grn);color:var(--grn);background:#ecfdf5;font-weight:600}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0}
+.chip{padding:2px 8px;border-radius:99px;background:#f1f4f9;border:1px solid #dde4ee;font-size:11.5px}
+.chip.crit{border-color:#fda4af;color:#be123c;background:#fff1f2}.chip.cut{text-decoration:line-through;opacity:.6}
+.arrow{color:var(--dim)}
+.ev{margin:6px 0 0;padding-left:16px;color:#334155;font-size:12px}.ev li{margin:1px 0}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;letter-spacing:.4px}
+.b-red{background:#fff1f2;color:#be123c;border:1px solid #fecdd3}.b-grn{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.b-amb{background:#fffbeb;color:#b45309;border:1px solid #fde68a}.b-blu{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}.b-mut{background:#f1f4f9;color:var(--mut);border:1px solid #e3e8f1}
+.acts{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.empty{color:var(--dim);text-align:center;padding:26px 10px}
+.app{display:flex;gap:16px;align-items:center}
+.ring{position:relative;width:132px;height:132px;flex:none}.ring svg{transform:rotate(-90deg)}
+.ring .lbl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.ring .lbl b{font-size:24px;font-variant-numeric:tabular-nums}.ring .lbl span{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px}
+.state{font-size:22px;font-weight:800;letter-spacing:.8px}
+.state.up{color:var(--grn)}.state.compromised,.state.down{color:var(--red)}.state.contained{color:var(--amb)}.state.recovering{color:var(--blu)}
+.tl{margin-top:10px;border-left:2px solid #e3e8f1;padding-left:12px}
+.tl div{position:relative;margin:0 0 6px;font-size:12px;color:#334155}.tl div:before{content:"";position:absolute;left:-17px;top:5px;width:8px;height:8px;border-radius:50%;background:#cbd5e1}
+.tl div.new:before{background:var(--cyn);box-shadow:0 0 8px #0891b288}
+.tl small{color:var(--dim);margin-right:6px;font-variant-numeric:tabular-nums}
+.tree ul{list-style:none;margin:0;padding-left:16px;border-left:1px dashed #cbd5e1}
+.tree>ul{border-left:none;padding-left:0}
+.tree li{margin:4px 0;position:relative}
+.tree li>.n{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:8px;background:#f8fafc;border:1px solid #e3e8f1}
+.tree li>.n.root{background:linear-gradient(90deg,#f3efff,#f8fafc);border-color:#6d28d9;font-weight:700}
+.tree li>.n.lng{border-color:#ddd6fe;background:#faf8ff}
+.tree .q{display:block;color:var(--dim);font-size:11px;margin:1px 0 0 2px;max-width:100%}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}.dot.running{background:var(--amb);animation:pulse 1s infinite}.dot.done{background:var(--grn)}.dot.failed,.dot.timed-out{background:var(--red)}
+.dep{font-size:10px;color:var(--vio);border:1px solid #ddd6fe;border-radius:5px;padding:0 4px;background:#faf8ff}
+.feed div{padding:5px 0;border-bottom:1px solid #eef1f7;font-size:12px;display:flex;gap:8px}
+.feed small{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+.feed .risk{color:#be123c}.feed .learn{color:#6d28d9}.feed .change{color:var(--amb)}
+table{width:100%;border-collapse:collapse;font-size:12px}th{text-align:left;color:var(--dim);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:4px 6px}
+td{padding:6px;border-top:1px solid #eef1f7;vertical-align:middle}
+.bar{height:6px;border-radius:9px;background:#eef1f7;overflow:hidden;width:80px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#e11d48)}
+.log div{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;padding:3px 0;border-bottom:1px solid #f1f4f9;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log .ALERT{color:#be123c}.log .NOTICE{color:#b45309}.log .WARN{color:#a16207}
+.log b{color:var(--cyn);font-weight:600}
+.sc div{padding:6px 9px;margin-bottom:6px;border-radius:8px;background:#f8fafc;border-left:3px solid #94a3b8;font-size:12.5px}
+.sc div.blk{border-left-color:var(--grn);background:#ecfdf5}.sc div.atk{border-left-color:var(--red);background:#fff5f6}
+.toast{position:fixed;right:18px;top:64px;z-index:9;display:flex;flex-direction:column;gap:8px}
+.toast div{background:#fff;border:1px solid #e3e8f1;border-left:4px solid var(--amb);padding:10px 14px;border-radius:10px;min-width:300px;max-width:420px;box-shadow:0 10px 30px #0f172a26;animation:slide .3s}
+.toast div.red{border-left-color:var(--red)}.toast div.grn{border-left-color:var(--grn)}
+@keyframes pulse{50%{opacity:.35}}@keyframes glow{50%{box-shadow:0 0 0 3px #d9770633}}@keyframes flash{0%{box-shadow:inset 0 0 0 2px var(--cyn)}100%{box-shadow:none}}
+@keyframes slide{from{transform:translateX(30px);opacity:0}}
+@media (max-width:1300px){.kpis{grid-template-columns:repeat(4,1fr)}.c7,.c5,.c4,.c3,.c6{grid-column:span 12}}
+.c6{grid-column:span 6}
+.vchip{display:inline-block;border-radius:6px;padding:1px 6px;font-size:11px;margin:2px 3px 0 0;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c}
+.vchip.mit{border-color:#bbf7d0;background:#f0fdf4;color:#047857;text-decoration:line-through}
+.src{display:inline-block;border-radius:4px;padding:0 5px;font-size:10px;margin:1px 2px 0 0;background:#eef2ff;color:#4338ca}
+.flag{font-size:10px;font-weight:600;border-radius:4px;padding:1px 5px}
+.flag.shadow,.flag.unknown{background:#fee2e2;color:#b91c1c}.flag.stale{background:#f1f5f9;color:#64748b}.flag.noedr{background:#fef3c7;color:#92400e}
+.mini{display:flex;gap:14px;margin-bottom:8px}.mini div{flex:1;background:#f8fafc;border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:6px 8px}
+.mini b{display:block;font-size:18px}.mini span{font-size:11px;color:var(--mut)}
+.anom{border-left:3px solid #f59e0b;padding:3px 8px;margin:3px 0;font-size:12px;background:#fffbeb;border-radius:0 6px 6px 0}
+.anom.c2{border-color:#e11d48;background:#fff1f2}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i><div>Forewarn <small>Autonomous preventive SOC</small></div></div>
+  <span class="pill live" id="phase">connecting</span>
+  <span class="pill" id="model">model: rules</span>
+  <span class="pill" id="engine">LangGraph hub · Agent Factory</span>
+  <div class="sp"></div>
+  <button class="atk" id="b-privileged" title="A domain admin's phished credentials used slowly from an unmanaged laptop">▶ Privileged admin takeover</button>
+  <button class="atk" id="b-external" title="An outside attacker scans our edge and probes services with known-exploited CVEs">▶ External exploit (scan → CVE)</button>
+  <button class="atk" id="b-webshell" title="Upload a web shell to the protected Payments API">▶ Web-shell attack on Payments API</button>
+  <a class="pill" href="/" target="_blank">Live state</a>
+</header>
+<section class="kpis" id="kpis"></section>
+<main>
+  <div class="card c7">
+    <h3>Behaviour knowledge graph <em id="gstat"></em></h3>
+    <div id="graphWrap"><canvas id="g"></canvas><div id="tip"></div>
+      <div class="legend">
+        <span><i style="background:#3b82f6"></i>host</span><span><i style="background:#e11d48"></i>critical data</span><span><i style="background:#06b6d4"></i>app / endpoint</span>
+        <span><i style="background:#8b5cf6"></i>identity</span><span><i style="background:#f59e0b"></i>role</span><span><i style="background:#94a3b8"></i>IP / geo / context</span>
+        <span><i style="background:#059669"></i>decoy</span><span style="color:#e11d48">━ predicted path</span><span style="color:#059669">┅ path cut</span>
+      </div></div>
+  </div>
+  <div class="card c5">
+    <h3>Predicted attacks <em>behaviour → kill chain → next step → target</em></h3>
+    <div class="body" id="preds" style="max-height:560px"></div>
+  </div>
+
+  <div class="card c4">
+    <h3>Protected application · Payments API <em id="appurl"></em></h3>
+    <div class="body" id="app"></div>
+  </div>
+  <div class="card c4">
+    <h3>Agents creating agents <em>live tree from the Agent Factory (max depth 3)</em></h3>
+    <div class="body tree" id="tree" style="max-height:420px"></div>
+  </div>
+  <div class="card c4">
+    <h3>Attack narration <em id="scname">attacker's view</em></h3>
+    <div class="body sc" id="sc" style="max-height:420px"></div>
+  </div>
+
+  <div class="card c6">
+    <h3>Vulnerability exposure <em id="vstat">continuous scanning · CVSS × KEV × EPSS × exposure</em></h3>
+    <div class="body" id="vulns" style="max-height:330px"></div>
+  </div>
+  <div class="card c6">
+    <h3>Network traffic <em>14-day flow baseline · sweeps · new paths · beaconing · egress</em></h3>
+    <div class="body" id="net" style="max-height:330px"></div>
+  </div>
+
+  <div class="card c7">
+    <h3>Asset inventory <em id="invstat">correlated from multiple sources</em></h3>
+    <div class="body" id="inv" style="max-height:360px"></div>
+  </div>
+  <div class="card c5">
+    <h3>Discovery feed <em>every source, every correlation</em></h3>
+    <div class="body feed" id="disc" style="max-height:360px"></div>
+  </div>
+
+  <div class="card c8" style="grid-column:span 8">
+    <h3>Privileged identity watch <em>admins and service accounts first · device · access model · MFA → risk</em></h3>
+    <div class="body" id="ids" style="max-height:330px"></div>
+  </div>
+  <div class="card c4">
+    <h3>Audit log <em>every agent, policy decision and action</em></h3>
+    <div class="body log" id="log" style="max-height:330px"></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t = ts => ts ? new Date(ts * 1000).toLocaleTimeString([], {hour12:false}) : '';
+const STAGES = ['reconnaissance','initial_access','discovery','privilege_escalation','lateral_movement','command_and_control','collection','exfiltration','impact'];
+const STAGE_LBL = {reconnaissance:'Recon',command_and_control:'C2',initial_access:'Initial access',discovery:'Discovery',privilege_escalation:'Priv. escalation',lateral_movement:'Lateral move',collection:'Collection',exfiltration:'Exfiltration',impact:'Impact'};
+let S = null, KG = {nodes:[], edges:[]}, lastPath = null, seenEvents = new Set(), firstLoad = true, prevKpi = {};
+
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || r.status); return r.json(); }
+function toast(msg, cls='') { const d = document.createElement('div'); d.className = cls; d.innerHTML = msg; $('#toast').prepend(d); setTimeout(() => d.remove(), 7000); }
+
+for (const [id, name] of [['#b-privileged','privileged'],['#b-external','external'],['#b-webshell','webshell']])
+  $(id).onclick = async () => { try { await api('/api/demo/scenario/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); toast('Scenario started: <b>' + esc(name) + '</b>'); } catch (e) { toast(esc(e.message), 'red'); } };
+
+// ---------------------------------------------------------------- KPIs
+function kpis() {
+  const k = S.kpis, items = [
+    ['assets','Assets · sources',''],['privileged','Privileged identities','vio'],['kev_open','Exploited CVEs open', k.kev_open ? 'hot':''],['flows_per_min','Flows / min',''],['graph','Graph nodes · edges',''],
+    ['predictions','Live predictions', k.predictions ? 'hot':''],['prevented','Attacks prevented','good'],['agents_spawned','Agents spawned','vio'],['live_actions','Live actions','']];
+  $('#kpis').innerHTML = items.map(([key, lbl, cls]) => {
+    const v = key === 'graph' ? `${k.graph_nodes} · ${k.graph_edges}` : key === 'assets' ? `${k.assets} · ${k.sources}` : key === 'kev_open' ? `${k.kev_open} / ${k.open_vulns}` : k[key];
+    const fl = !firstLoad && prevKpi[key] !== undefined && prevKpi[key] !== v ? ' flash' : '';
+    prevKpi[key] = v; return `<div class="kpi ${cls}${fl}"><b>${esc(v)}</b><span>${lbl}</span></div>`; }).join('');
+}
+
+// ---------------------------------------------------------------- predictions
+function preds() {
+  const ids = Object.fromEntries((S.identities||[]).map(i => [i.id, i]));
+  const handled = Object.fromEntries((S.handled||[]).map(h => [h.actor, h]));
+  const list = (S.predictions||[]).filter(p => p.probability >= 0.3 || handled[p.actor]);
+  if (!list.length) { $('#preds').innerHTML = `<div class="empty">${S.ready.baseline ? 'Watching ' + S.kpis.baselines + ' behaviour baselines. No identity is on an attack path.<br><br>Run <b>Privileged admin takeover</b> or <b>External exploit</b> to see a prediction form, step by step.' : 'Discovering the estate and learning 14 days of behaviour…'}</div>`; return; }
+  $('#preds').innerHTML = list.slice(0, 3).map(p => {
+    const h = handled[p.actor], prevented = p.prevented || (h && h.status === 'prevented'), who = ids[p.actor] || {};
+    const pct = Math.round(p.probability * 100);
+    const chain = STAGES.map(s => { const c = p.stages_seen.includes(s) ? 'seen' : (s === p.next_stage ? (prevented ? 'cut' : 'next') : ''); return `<div class="st ${c}">${STAGE_LBL[s]}</div>`; }).join('');
+    const path = (prevented && h ? h.pred.path : p.path) || [];
+    const pathHtml = path.map((n, i) => `<span class="chip ${i === path.length - 1 ? 'crit' : ''} ${prevented && i > 0 ? 'cut' : ''}">${esc(n)}</span>`).join('<span class="arrow">→</span>');
+    const status = prevented ? `<span class="badge b-grn">PREVENTED</span>` : h ? `<span class="badge b-amb">${esc(h.status.toUpperCase())}</span>` : (p.probability >= .6 ? '<span class="badge b-red">IMMINENT</span>' : '<span class="badge b-mut">WATCHING</span>');
+    const acts = h && h.actions ? `<div class="acts">${h.actions.map(a => `<span class="badge ${a.decision==='allow'?'b-grn':'b-amb'}">${esc(a.action)} → ${esc(a.target)}</span>`).join('')}</div>` : '';
+    const prof = who.role ? `${esc(who.role)} · ${esc(who.technical)} · ${who.tenure_days}d tenure · phish ${Math.round((who.phish_rate||0)*100)}%` : esc(p.group || '');
+    return `<div class="pred ${prevented ? 'ok' : (p.probability >= .6 ? 'hot' : '')}">
+      <div class="top"><div><div class="who">${esc(p.actor)} ${status}</div><div class="role">${prof}</div></div>
+        <div class="prob"><b style="color:${prevented ? 'var(--grn)' : pct >= 60 ? 'var(--red)' : 'var(--amb)'}">${pct}%</b><span>probability</span></div></div>
+      <div class="chain">${chain}</div>
+      <div><b>${prevented ? 'Was heading for' : 'Next'}:</b> ${esc(p.tactic)} <span class="badge b-blu">${esc(p.technique_id)} ${esc(p.technique)}</span> ${p.target || (h && h.pred.target) ? `toward <b style="color:#be123c">${esc(p.target || h.pred.target)}</b>` : ''} ${prevented ? '' : `in ~${p.eta_minutes} min`}</div>
+      <div class="path">${pathHtml}</div>
+      ${(p.vulns_on_path||[]).length ? `<div style="margin:2px 0 4px">${p.vulns_on_path.map(v => `<span class="vchip ${prevented ? 'mit' : ''}" title="${esc(v.product)} · CVSS ${v.cvss} · EPSS ${v.epss}">${esc(v.cve)} on ${esc(v.node)}${v.kev ? ' · KEV' : ''}</span>`).join('')}</div>` : ''}
+      <div style="color:var(--mut);font-size:12px">Matches template: <b style="color:#6d28d9">${esc(p.template || 'none')}</b> (${Math.round(p.template_match*100)}%) · identity risk ${Math.round(p.risk*100)}% · path strength ${Math.round((h ? h.pred.path_strength : p.path_strength)*100)}%</div>
+      <ul class="ev">${p.evidence.map(e => `<li>${esc(e)}</li>`).join('')}</ul>${acts}
+      ${h && h.hunt ? `<div style="margin-top:6px;font-size:11.5px;color:var(--mut)">Hunt: ${esc(h.hunt.slice(0, 260))}</div>` : ''}</div>`;
+  }).join('');
+}
+
+// ---------------------------------------------------------------- protected app
+function app() {
+  const a = S.app, inc = a.incident, now = S.now;
+  $('#appurl').innerHTML = `<a href="${a.url}" target="_blank">${a.url}</a>`;
+  let ringFrac = 1, big = '15:00', sub = 'SLA ready', col = 'var(--grn)';
+  if (inc) {
+    if (inc.restored) { ringFrac = 1 - (inc.mttr / a.sla_seconds); const m = Math.floor(inc.mttr/60), s = Math.floor(inc.mttr%60); big = `${m}:${String(s).padStart(2,'0')}`; sub = inc.ok ? 'restored · in SLA' : 'restore failed'; col = inc.ok ? 'var(--grn)' : 'var(--red)'; }
+    else { const left = Math.max(0, inc.deadline - now); ringFrac = left / a.sla_seconds; big = `${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')}`; sub = 'SLA remaining'; col = a.state === 'recovering' ? 'var(--blu)' : 'var(--amb)'; }
+  }
+  const C = 2 * Math.PI * 56;
+  const stopMs = inc && inc.contained ? Math.round((inc.contained - inc.detected) * 1000) : null;
+  const steps = inc ? inc.steps.map((s, i) => `<div class="${i >= inc.steps.length - 2 && !inc.restored ? 'new' : ''}"><small>${t(s.ts)}</small>${esc(s.text)}</div>`).join('') : '<div>Runtime Guard is watching files and requests every 400 ms. Stop is automatic; restore is from a clean image inside 15 minutes.</div>';
+  $('#app').innerHTML = `<div class="app"><div class="ring"><svg width="132" height="132"><circle cx="66" cy="66" r="56" stroke="#e8edf5" stroke-width="10" fill="none"/>
+      <circle cx="66" cy="66" r="56" stroke="${col}" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(0, Math.min(1, ringFrac)))}" style="transition:stroke-dashoffset .9s linear"/></svg>
+      <div class="lbl"><b>${big}</b><span>${sub}</span></div></div>
+    <div><div class="state ${a.state}">${esc(a.state.toUpperCase())}</div>
+      <div style="color:var(--mut);margin-top:3px">pid ${a.pid || '—'} · port ${a.port}</div>
+      ${stopMs !== null ? `<div style="margin-top:8px"><span class="badge b-amb">stopped in ${stopMs} ms</span></div>` : ''}
+      ${inc && inc.restored ? `<div style="margin-top:6px"><span class="badge ${inc.ok ? 'b-grn' : 'b-red'}">MTTR ${Math.round(inc.mttr)} s</span></div>` : ''}
+      ${a.history.length ? `<div style="margin-top:6px;color:var(--dim);font-size:11px">${a.history.length} incident(s) recovered</div>` : ''}</div></div>
+    <div class="tl">${steps}</div>`;
+}
+
+// ---------------------------------------------------------------- agent tree
+function tree() {
+  const runs = S.tree || [], by = {}, kids = {};
+  runs.forEach(r => { by[r.id] = r; });
+  const roots = {hub: [], predict: []};
+  runs.forEach(r => {
+    if (r.parent_id && by[r.parent_id]) (kids[r.parent_id] = kids[r.parent_id] || []).push(r);
+    else if (r.parent_id === 'agent:predict') roots.predict.push(r);
+    else roots.hub.push(r);
+  });
+  const node = r => `<li><span class="n"><span class="dot ${r.status}"></span>${esc(r.agent)} <span class="dep">d${r.depth || 1}</span></span>${r.question ? `<span class="q">“${esc(r.question)}”</span>` : ''}${kids[r.id] ? `<ul>${kids[r.id].map(node).join('')}</ul>` : ''}</li>`;
+  const pa = S.agents.find(a => a.key === 'predict') || {};
+  const hubKids = roots.hub.slice(-10).map(node).join('');
+  const predKids = roots.predict.slice(-3).map(node).join('');
+  $('#tree').innerHTML = `<ul><li><span class="n root"><span class="dot ${S.orchestrator.status === 'working' ? 'running' : 'done'}"></span>SOC Orchestrator (hub)</span>
+    <ul><li><span class="n lng"><span class="dot ${pa.status === 'working' ? 'running' : 'done'}"></span>Behaviour Prediction Agent <span class="dep">long-lived</span></span>${predKids ? `<ul>${predKids}</ul>` : ''}</li>
+    ${hubKids}</ul></li></ul>
+    <div style="color:var(--dim);font-size:11px;margin-top:8px">${S.agents.length} long-lived agents · ${S.kpis.agents_spawned} short-lived agents created · each child asked for through request_agent; the hub enforces depth ≤ 3</div>`;
+}
+
+// ---------------------------------------------------------------- scenario, discovery, identities, log
+function sc() {
+  const s = S.scenario;
+  $('#scname').textContent = s ? ({privileged:'phished domain admin, slow', external:'outside scan → known-exploited CVE', webshell:'web shell on Payments API', insider:'stolen standard credential'}[s.name] || s.name) + (s.running ? ' · running' : ' · finished') : "attacker's view";
+  $('#b-privileged').disabled = $('#b-external').disabled = $('#b-webshell').disabled = !S.ready.baseline || !S.scans || (s && s.running);
+  $('#sc').innerHTML = s ? s.steps.map(x => `<div class="${/BLOCKED|blocked|403|down|trap|customer/.test(x.text) ? 'blk' : 'atk'}"><small style="color:var(--dim)">${t(x.ts)}</small> ${esc(x.text)}</div>`).join('') :
+    '<div class="empty">Press a scenario button. The attacker side appears here; the SOC side appears everywhere else.</div>';
+}
+function disc() { $('#disc').innerHTML = (S.discovery||[]).slice().reverse().map(d => `<div class="${d.kind}"><small>${t(d.ts)}</small><span>${esc(d.text)}</span></div>`).join(''); }
+function ids() {
+  const all = (S.identities||[]), priv = all.filter(i => ['admin','high'].includes(i.privilege)).sort((a,b) => b.risk - a.risk), std = all.filter(i => !['admin','high'].includes(i.privilege));
+  const row = i => `<tr><td><b>${esc(i.id)}</b>${i.revoked ? ' <span class="badge b-red">sessions revoked</span>' : ''}${i.mfa_step_up ? ' <span class="badge b-amb">MFA step-up</span>' : ''}<div style="color:var(--dim);font-size:11px">${esc(i.role)}</div></td>
+    <td><span class="badge ${i.privilege === 'admin' ? 'b-red' : 'b-amb'}">${esc(i.privilege)}</span></td><td>${esc(i.access)}</td><td>${esc(i.paw || i.device || 'workload')}</td><td>${esc(i.mfa)}</td>
+    <td>${i.signals ? `<b style="color:#b45309">${i.signals}</b>` : '0'}</td>
+    <td><div class="bar"><i style="width:${Math.round(i.risk*100)}%"></i></div><small style="color:var(--mut)">${Math.round(i.risk*100)}%</small></td></tr>`;
+  const stdTop = std.slice().sort((a,b) => b.risk - a.risk)[0];
+  $('#ids').innerHTML = `<table><tr><th>Privileged identity</th><th>Level</th><th>Access model</th><th>Expected device</th><th>MFA</th><th>Departures</th><th>Risk</th></tr>${priv.map(row).join('')}</table>
+    <div style="color:var(--mut);font-size:12px;margin-top:8px">${std.length} standard users watched at lower priority (alert threshold +10 points)${stdTop ? ` · highest: ${esc(stdTop.id)} ${Math.round(stdTop.risk*100)}%` : ''}${std.some(i => i.status === 'notice-period') ? ' · leaver watch: ' + std.filter(i => i.status === 'notice-period').map(i => esc(i.id)).join(', ') : ''}</div>`;
+}
+function vulns() {
+  const v = S.vulns || [];
+  $('#vstat').textContent = `scan #${S.scans || 0}${S.last_scan ? ' · ' + t(S.last_scan) : ''} · every ${S.scan_interval}s · CVSS × KEV × EPSS × exposure`;
+  const rows = v.map(r => `<tr style="${r.status !== 'open' ? 'opacity:.55' : ''}"><td><b>${esc(r.asset)}</b>${r.public ? ' <span class="badge b-red">internet</span>' : ''}${r.on_path && r.status === 'open' ? ' <span class="badge b-amb">on attack path</span>' : ''}</td>
+    <td><span title="${esc(r.name)} · fix: ${esc(r.fix)}">${esc(r.cve)}</span><div style="color:var(--dim);font-size:11px">${esc(r.product)} :${r.port}</div></td>
+    <td>${r.cvss}</td><td>${r.kev ? '<span class="badge b-red">KEV</span>' : '–'}<div style="color:var(--dim);font-size:10px">${esc(r.kev_source || '')}</div></td><td>${Math.round((r.epss||0)*100)}%</td>
+    <td>${r.status === 'open' ? `<div class="bar"><i style="width:${Math.round(r.risk*100)}%"></i></div><small style="color:var(--mut)">${Math.round(r.risk*100)}</small>` : `<span class="badge ${r.status === 'mitigated' ? 'b-grn' : 'b-mut'}" title="${esc(r.mitigation || '')}">${esc(r.status)}</span>`}</td></tr>`).join('');
+  const feed = (S.vuln_feed||[]).slice(-4).reverse().map(f => `<div class="anom ${f.kind === 'risk' ? 'c2' : ''}" style="${f.kind === 'fix' ? 'border-color:#059669;background:#f0fdf4' : f.kind === 'scan' ? 'border-color:#94a3b8;background:#f8fafc' : ''}"><small style="color:var(--dim)">${t(f.ts)}</small> ${esc(f.text)}</div>`).join('');
+  $('#vulns').innerHTML = `<table><tr><th>Asset</th><th>CVE</th><th>CVSS</th><th>Exploited</th><th>EPSS</th><th>Risk</th></tr>${rows}</table><div style="margin-top:8px">${feed}</div>`;
+}
+function net() {
+  const n = S.network || {flows:0, anomalies:[], talkers:[]};
+  const an = (n.anomalies||[]).slice().reverse().map(a => `<div class="anom ${['reconnaissance','command_and_control','exfiltration'].includes(a.tactic) ? 'c2' : ''}"><small style="color:var(--dim)">${t(a.ts)}</small> <b>${esc(a.src)}</b> ${esc(a.text)} <span style="color:var(--dim)">→ ${esc(STAGE_LBL[a.tactic] || a.tactic)}</span></div>`).join('') || '<div class="empty">All flows match the 14-day baseline.</div>';
+  $('#net').innerHTML = `<div class="mini"><div><b>${n.per_min}</b><span>flows / min</span></div><div><b>${n.flows}</b><span>flows analysed</span></div><div><b>${n.pairs}</b><span>baselined service paths</span></div><div><b>${(n.anomalies||[]).length}</b><span>anomalies</span></div></div>
+    <div style="color:var(--mut);font-size:11px;margin-bottom:4px">Top talkers: ${(n.talkers||[]).map(x => `${esc(x.src)} ${x.mb} MB`).join(' · ')}</div>${an}`;
+}
+function inv() {
+  const c = S.coverage || {}, rows = (S.inventory||[]).slice().sort((a,b) => (b.flag ? 1 : 0) - (a.flag ? 1 : 0) || (b.vulns - a.vulns));
+  $('#invstat').textContent = c.records ? `${c.records} records from ${c.sources} sources → ${c.assets} assets · ${(c.shadow||[]).length} shadow · ${(c.no_edr||[]).length} without EDR · ${(c.stale||[]).length} stale · ${(c.unknown||[]).length} unknown` : 'correlating…';
+  const short = s => s.replace(/ \(.*\)/, '').replace('Vulnerability scanner', 'Vuln scanner').replace('External attack-surface scan', 'EASM').replace('Entra ID / Active Directory', 'Entra/AD').replace('VPC / NSG flow logs', 'Flow logs');
+  $('#inv').innerHTML = `<table><tr><th>Asset</th><th>Environment</th><th>Seen by</th><th>Coverage</th><th>Open CVEs</th></tr>${rows.map(r => `<tr><td><b>${esc(r.id)}</b>${r.critical ? ' <span class="badge b-red">crown jewel</span>' : ''}${r.public ? ' <span class="badge b-amb">internet</span>' : ''}<div style="color:var(--dim);font-size:10px">${esc((r.ips||[]).join(', '))}${r.cloud_id ? ' · ' + esc(String(r.cloud_id).split('/').pop()) : ''}</div></td>
+    <td>${esc(r.env || '?')}</td><td>${(r.sources||[]).map(x => `<span class="src">${esc(short(x))}</span>`).join('')}</td>
+    <td>${r.flag ? `<span class="flag ${r.flag.replace(' ', '').toLowerCase()}">${esc(r.flag)}</span>` : '<span style="color:#059669">✓</span>'}</td><td>${r.vulns || ''}</td></tr>`).join('')}</table>`;
+}
+function log() {
+  $('#log').innerHTML = (S.events||[]).map(e => `<div class="${e.level}" title="${esc(e.message)}"><small style="color:var(--dim)">${t(e.ts)}</small> <b>${esc(e.agent)}</b> ${esc(e.message)}</div>`).join('');
+  for (const e of (S.events||[]).slice().reverse()) {
+    if (seenEvents.has(e.id)) continue; seenEvents.add(e.id); if (firstLoad) continue;
+    if (e.event === 'prediction.raised') toast('🔮 <b>Prediction</b><br>' + esc(e.message), '');
+    if (e.event === 'prediction.prevented') toast('🛡️ <b>Prevented</b><br>' + esc(e.message), 'grn');
+    if (e.event === 'runtime.compromise') toast('🚨 <b>Compromise</b><br>' + esc(e.message), 'red');
+    if (e.event === 'recovery.done') toast('✅ <b>Recovered</b><br>' + esc(e.message), 'grn');
+  }
+}
+
+// ---------------------------------------------------------------- knowledge graph (force layout on canvas)
+const cv = $('#g'), ctx = cv.getContext('2d'); let W = 0, H = 0, DPR = window.devicePixelRatio || 1;
+const ANCHOR = {'This host':[.10,.12],'VPN':[.24,.46],'Public URL':[.40,.12],'CSP Office':[.36,.84],'CHAOS GAME DAY (AWS)':[.48,.42],'BEH (AWS)':[.70,.28],'Live Azure':[.66,.80],'UPG (Azure)':[.88,.76],'DevOps MCP':[.88,.14],'Identities':[.13,.72],'_':[.06,.40]};
+const P = {}; let hover = null;
+function resize() { const r = cv.getBoundingClientRect(); W = r.width; H = r.height; cv.width = W * DPR; cv.height = H * DPR; ctx.setTransform(DPR,0,0,DPR,0,0); }
+window.addEventListener('resize', resize);
+function colorOf(n) {
+  if (n.decoy) return '#059669'; if (n.critical) return '#e11d48';
+  return ({host:'#3b82f6',gateway:'#3b82f6',service:'#60a5fa',app:'#06b6d4',endpoint:'#06b6d4',data:'#f472b6',role:'#f59e0b',user:'#8b5cf6',service_acct:'#8b5cf6'})[n.type] || (n.type === 'service' && n.env === 'Identities' ? '#8b5cf6' : '#94a3b8');
+}
+function radius(n) { return n.type === 'user' || (n.env === 'Identities' && n.type === 'service') ? 8 : n.critical ? 9 : ['skill','device','department','country','ip'].includes(n.type) ? 3.6 : n.type === 'unknown' ? 4 : 6.5; }
+function syncNodes() {
+  if (!W) resize();
+  const near = {}; for (const e of KG.edges) if (!near[e.t] && P[e.s]) near[e.t] = P[e.s];
+  for (const n of KG.nodes) if (!P[n.id]) { const a = ANCHOR[n.env] || ANCHOR._; const q = near[n.id];
+    if (q && ['skill','device','department','ip','country','unknown'].includes(n.type)) { P[n.id] = {x: q.x + (Math.random()-.5)*40, y: q.y + (Math.random()-.5)*40, vx:0, vy:0, born: performance.now()}; continue; }
+    P[n.id] = {x: a[0]*W + (Math.random()-.5)*60, y: a[1]*H + (Math.random()-.5)*60, vx:0, vy:0, born: performance.now()}; }
+}
+function step() {
+  const nodes = KG.nodes, idx = {}; nodes.forEach(n => idx[n.id] = n);
+  for (let i = 0; i < nodes.length; i++) { const a = P[nodes[i].id]; if (!a) continue;
+    for (let j = i + 1; j < nodes.length; j++) { const b = P[nodes[j].id]; if (!b) continue;
+      let dx = a.x - b.x, dy = a.y - b.y; if (Math.abs(dx) + Math.abs(dy) < .5) { dx = Math.random() - .5; dy = Math.random() - .5; } const d2 = dx*dx + dy*dy + .01; if (d2 > 22000) continue;
+      const f = 70 / d2; a.vx += dx*f; a.vy += dy*f; b.vx -= dx*f; b.vy -= dy*f; } }
+  const CTX = {HAS_SKILL:1, USES_DEVICE:1, MEMBER_OF:1, FROM:1, LOCATED_IN:1, HOSTS:0};
+  for (const e of KG.edges) { const a = P[e.s], b = P[e.t]; if (!a || !b) continue;
+    const same = idx[e.s] && idx[e.t] && idx[e.s].env === idx[e.t].env;
+    const L = CTX[e.rel] ? 26 : same ? 48 : 150, k = CTX[e.rel] ? .03 : same ? .012 : .0006;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx*dx + dy*dy) + .01, f = (d - L) * k; a.vx += dx/d*f; a.vy += dy/d*f; b.vx -= dx/d*f; b.vy -= dy/d*f; }
+  for (const n of nodes) { const p = P[n.id]; if (!p) continue; const a = ANCHOR[n.env] || ANCHOR._;
+    const pull = ['skill','device','department','ip','country'].includes(n.type) ? .004 : .03;
+    p.vx += (a[0]*W - p.x) * pull; p.vy += (a[1]*H - p.y) * pull; p.vx = Math.max(-5, Math.min(5, p.vx * .8)); p.vy = Math.max(-5, Math.min(5, p.vy * .8)); p.x += p.vx; p.y += p.vy;
+    p.x = Math.max(14, Math.min(W - 14, p.x)); p.y = Math.max(14, Math.min(H - 30, p.y)); }
+}
+function draw(now) {
+  ctx.clearRect(0, 0, W, H);
+  for (const [env, a] of Object.entries(ANCHOR)) if (env !== '_') { ctx.fillStyle = '#94a3b8'; ctx.font = '600 10.5px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText(env.toUpperCase(), a[0]*W, a[1]*H - 52); }
+  const top = (S && S.predictions || []).find(p => p.probability >= .4);
+  if (top && !top.prevented && top.path.length > 1) lastPath = {path: top.path, cut: false};
+  if (top && top.prevented && lastPath) lastPath.cut = true;
+  const pe = new Set(); if (lastPath) for (let i = 0; i < lastPath.path.length - 1; i++) { pe.add(lastPath.path[i] + '|' + lastPath.path[i+1]); pe.add(lastPath.path[i+1] + '|' + lastPath.path[i]); }
+  const hl = hover ? new Set([hover]) : null;
+  for (const e of KG.edges) { const a = P[e.s], b = P[e.t]; if (!a || !b) continue;
+    const onPath = pe.has(e.s + '|' + e.t); const behav = ['LOGGED_IN_TO','ACCESSED','READS','ASSUMES','FROM'].includes(e.rel);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    if (e.blocked) { ctx.setLineDash([4,4]); ctx.strokeStyle = '#059669'; ctx.lineWidth = 2; }
+    else if (onPath) { ctx.setLineDash(lastPath.cut ? [5,5] : [10,6]); ctx.lineDashOffset = -now/40; ctx.strokeStyle = lastPath.cut ? '#059669' : '#e11d48'; ctx.lineWidth = 3; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 12; }
+    else { ctx.setLineDash(e.rel === 'CAN_REACH' || e.rel === 'CAN_ASSUME' ? [2,3] : []); ctx.strokeStyle = hl && (hl.has(e.s) || hl.has(e.t)) ? '#2563eb' : behav ? '#c3cee0' : '#dde4ee'; ctx.lineWidth = hl && (hl.has(e.s) || hl.has(e.t)) ? 1.6 : 1; }
+    ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0; }
+  for (const n of KG.nodes) { const p = P[n.id]; if (!p) continue; const r = radius(n), age = now - p.born;
+    if (age < 1600) { ctx.beginPath(); ctx.arc(p.x, p.y, r + age/40, 0, 7); ctx.strokeStyle = `rgba(8,145,178,${1 - age/1600})`; ctx.lineWidth = 2; ctx.stroke(); }
+    if (n.risk > .25) { ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 + 3*Math.sin(now/220), 0, 7); ctx.fillStyle = `rgba(225,29,72,${.15 + n.risk*.35})`; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fillStyle = n.revoked || n.status === 'down' ? '#cbd5e1' : colorOf(n); ctx.fill();
+    if (n.public) { ctx.strokeStyle = '#0f172a66'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    if (n.revoked) { ctx.strokeStyle = '#e11d48'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x-r, p.y-r); ctx.lineTo(p.x+r, p.y+r); ctx.moveTo(p.x+r, p.y-r); ctx.lineTo(p.x-r, p.y+r); ctx.stroke(); }
+    if (r >= 6 || hover === n.id) { ctx.fillStyle = n.critical ? '#be123c' : '#334155'; ctx.font = (n.type === 'user' ? '600 ' : '') + '10.5px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText(n.label.length > 26 ? n.label.slice(0, 25) + '…' : n.label, p.x, p.y + r + 11); } }
+}
+function loop(now) { if (W) { step(); draw(now); } requestAnimationFrame(loop); }
+cv.addEventListener('mousemove', ev => {
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; hover = null;
+  for (const n of KG.nodes) { const p = P[n.id]; if (p && (p.x - x)**2 + (p.y - y)**2 < (radius(n) + 5)**2) { hover = n.id; break; } }
+  const tip = $('#tip'); if (!hover) { tip.style.display = 'none'; return; }
+  const n = KG.nodes.find(z => z.id === hover), deg = KG.edges.filter(e => e.s === hover || e.t === hover);
+  const prof = n.profile ? Object.entries(n.profile).map(([k, v]) => `<div><span class="k">${esc(k.replace('_',' '))}:</span> ${esc(Array.isArray(v) ? v.join(', ') : v)}</div>`).join('') : '';
+  tip.innerHTML = `<h4>${esc(n.label)}</h4><div class="k">${esc(n.type)}${n.env ? ' · ' + esc(n.env) : ''}${n.critical ? ' · <b style="color:#be123c">critical</b>' : ''}${n.public ? ' · internet-facing' : ''}${n.decoy ? ' · decoy' : ''}</div>
+    ${n.source ? `<div><span class="k">found by:</span> ${esc(n.source)}</div>` : ''}${n.owner !== undefined && n.owner !== null ? `<div><span class="k">owner:</span> ${esc(n.owner)}</div>` : (n.env && n.env !== 'Identities' && n.type !== 'service' ? '<div style="color:#b45309">no owner</div>' : '')}
+    ${prof}${n.risk ? `<div><span class="k">behaviour risk:</span> <b style="color:#be123c">${Math.round(n.risk*100)}%</b></div>` : ''}<div class="k">${deg.length} relationships: ${esc([...new Set(deg.map(e => e.rel))].join(', '))}</div>`;
+  tip.style.display = 'block'; tip.style.left = Math.min(x + 14, r.width - 310) + 'px'; tip.style.top = (y + 14) + 'px';
+});
+
+// ---------------------------------------------------------------- polling
+async function poll() {
+  try {
+    S = await api('/api/demo/state');
+    $('#phase').textContent = S.phase === 'watching' ? 'live · watching' : S.phase === 'learning' ? 'learning baselines' : 'discovering estate';
+    $('#model').textContent = S.model.enabled ? 'model: ' + S.model.name : 'model: rules (no API key)';
+    kpis(); preds(); app(); tree(); sc(); disc(); ids(); vulns(); net(); inv(); log(); firstLoad = false;
+  } catch (e) { $('#phase').textContent = 'backend offline'; }
+}
+async function pollGraph() { try { KG = await api('/api/demo/kg'); if (!W) resize(); syncNodes(); $('#gstat').textContent = `${KG.nodes.length} nodes · ${KG.edges.length} edges · v${KG.version}`; } catch (e) {} }
+resize(); requestAnimationFrame(loop); poll(); pollGraph(); setInterval(poll, 1000); setInterval(pollGraph, 1500);
+</script>
+</body>
+</html>

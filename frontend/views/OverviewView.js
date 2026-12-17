@@ -114,10 +114,10 @@ export function OverviewView({ isLive, liveData, demoState, onGoView, onOpenFind
     const pushCount = (d.health.ingest_sources || []).length;
     const auto = d.alerts.filter((a) => !a.case_id && (a.status === 'closed' || a.status === 'suppressed')).length;
 
-    const liveScore = Math.max(
-      12,
-      Math.min(100, 100 - openCases.length * 14 - openFindings.length * 4 - pend.length * 5)
-    );
+    const azScore = d.health && d.health.secure_score;
+    const liveScore = azScore && azScore.pct != null
+      ? azScore.pct
+      : Math.max(12, Math.min(100, 100 - openCases.length * 14 - openFindings.length * 4 - pend.length * 5));
 
     const cats = [...new Set(d.alerts.map((a) => a.category))]
       .map((c) => [words(cap(c)), d.alerts.filter((a) => a.category === c).length, CAT_C[cap(c)] || 'var(--blue)'])
@@ -136,7 +136,7 @@ export function OverviewView({ isLive, liveData, demoState, onGoView, onOpenFind
         <div className="bento-hero">
           <${PostureReactor}
             score=${liveScore}
-            badge=${openCases.length ? `${openCases.length} open case(s)` : 'Nominal'}
+            badge=${azScore ? `Secure Score ${azScore.current}/${azScore.max}` : openCases.length ? `${openCases.length} open case(s)` : 'Nominal'}
             subtitle=${`${d.alerts.length} alerts ingested · ${d.cases.length} total cases · ${openFindings.length} proactive findings`}
           />
           <div className="bento-tiles">

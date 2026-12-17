@@ -6,6 +6,7 @@ import {
   FN,
   NAV,
   PHASE_LEVEL,
+  PREVENTION_SCENARIOS,
   SCRIPT,
   STATES,
   STEP_FINDING,
@@ -31,6 +32,7 @@ import { FindingsView } from './views/FindingsView.js';
 import { IncidentsView } from './views/IncidentsView.js';
 import { InvestigationView } from './views/InvestigationView.js';
 import { AttackPathsView } from './views/AttackPathsView.js';
+import { AssetDiscoveryView } from './views/AssetDiscoveryView.js';
 import { PatchingView } from './views/PatchingView.js';
 import { AgentsView } from './views/AgentsView.js';
 import { ApprovalsView } from './views/ApprovalsView.js';
@@ -45,7 +47,8 @@ const VIEW_TITLES = {
   incidents: ['Incidents', 'Cases, alerts, and 90-day tenant history'],
   investigation: ['Investigation', 'Case choreography, evidence, containment, and closure'],
   patching: ['Patching', 'How every finding gets fixed, tested, approved and verified'],
-  paths: ['Attack paths', 'Chains of open weaknesses and cases leading to a critical asset'],
+  discovery: ['AI Asset Discovery', 'Continuous hybrid visibility across IT, Cloud, External, Identities, OT/IoT, AI & Data'],
+  paths: ['Live Security Knowledge Graph & Attack Paths', 'Real-time Azure asset graph, MITRE ATT&CK patterns, choke points and crown-jewel chains'],
   agents: ['Agents', 'Hub-and-spoke orchestrator, 12 long-lived agents, and 10 specialist types'],
   approvals: ['Approvals', 'Agents propose, policy decides, people approve'],
   logs: ['Logs', 'Every agent, policy and analyst action, newest first'],
@@ -194,7 +197,7 @@ export function App() {
   });
 
   // Demo simulation state
-  const [demoState, setDemoState] = useState(() => createInitialDemoState());
+  const [demoState, setDemoState] = useState(() => createInitialDemoState(tenant === 'live' ? 't1' : tenant));
   const [demoPaused, setDemoPaused] = useState(false);
   const [simRunning, setSimRunning] = useState(false);
   const simAutoStarted = useRef(false);
@@ -302,7 +305,7 @@ export function App() {
       },
       (st) => setStreamStatus(st)
     );
-    const fallbackPoll = setInterval(() => refreshLive(), 8000);
+    const fallbackPoll = setInterval(() => refreshLive(), 3000);
     return () => {
       clearTimeout(debounceTimer);
       clearInterval(fallbackPoll);
@@ -356,12 +359,145 @@ export function App() {
     if (id === 'live') {
       toast('Connected to live backend');
     } else {
-      setDemoState(createInitialDemoState());
+      setDemoState(createInitialDemoState(id));
       setSimRunning(true);
       const name = (TENANTS.find((t) => t[0] === id) || ['', id])[1];
       toast(`Connected to ${name}`);
     }
   };
+
+  const runDemoScenario = useCallback(
+    (scenarioId) => {
+      const ids = scenarioId === 'all' ? PREVENTION_SCENARIOS.map((s) => s.id) : [scenarioId];
+      const activeTenant = tenant === 't2' ? 't2' : 't1';
+      const isRetail = activeTenant === 't2';
+      const paused = demoPaused;
+
+      setDemoState((prev) => {
+        const next = cloneDemo(prev);
+        next.scenariosRun = { ...(next.scenariosRun || {}) };
+        const pushLog = (level, comp, event, msg, f = '') => {
+          next.logs.unshift({ n: next.logs.length + 1, ts: next.now, level, comp, event, msg, f });
+        };
+        const upsertFinding = (id, obj) => {
+          const idx = next.findings.findIndex((x) => x.id === id);
+          if (idx >= 0) next.findings[idx] = { id, ...obj };
+          else next.findings.unshift({ id, ...obj });
+        };
+
+        ids.forEach((sid) => {
+          next.scenariosRun[sid] = true;
+          if (sid === 'preemptive_cut') {
+            const target = isRetail ? 'cardholder-vault-sql' : 'portal-db';
+            const edgeSrc = isRetail ? 'promo-2024.asteria.example' : 'legacy-promo.meridian.example';
+            upsertFinding('F-2001', {
+              state: paused ? 'predictive' : 'resolved',
+              title: `Attack path from ${edgeSrc} to ${target} neutralized`,
+              kind: 'Preemptive defense · Attack path cut',
+              asset: target,
+              sources: 'Knowledge Graph, Exposure Sentinel, Attack Path Agent',
+              evidence: `Graph linked exposed staging ingress -> role privilege -> ${target}.`,
+              action: paused ? 'Waiting for approval (autonomy paused).' : 'Public route blocked & verified by Verification Agent before any exploit.',
+              agents: ['Attack Path Agent', 'Vulnerability and Exposure Agent', 'Remediation Agent', 'Verification Agent'],
+            });
+            next.audit.unshift({ what: `Cut public reachability path to ${target}`, how: paused ? 'Queued HITL approval' : 'Pre-approved by Policy', result: paused ? 'Pending' : 'Verified', f: 'F-2001' });
+            next.agentStatus['Attack Path Agent'] = { text: `Severed 2-hop attack chain to ${target}`, t: next.now };
+            next.agentStatus['Remediation Agent'] = { text: `Blocked exposed ingress route to ${target}`, t: next.now };
+            next.feed.unshift({ t: next.now, phase: 'Predict', who: 'Attack Path Agent', text: `Identified choke point on ${target} and triggered preemptive cut.` });
+            pushLog('NOTICE', 'Attack Path Agent', 'graph.attack_path', `Preemptively severed path ${edgeSrc} -> ${target}`, 'F-2001');
+          } else if (sid === 'shadow_ai') {
+            const aiNode = isRetail ? 'marketing-unapproved-gpt' : 'shadow-llm-proxy-02';
+            upsertFinding('F-2002', {
+              state: paused ? 'anomaly' : 'resolved',
+              title: `Shadow AI endpoint ${aiNode} quarantined & API keys revoked`,
+              kind: 'AI Asset Defense · Shadow AI',
+              asset: aiNode,
+              sources: 'Passive Traffic Tap, Knowledge Graph, Policy Engine',
+              evidence: `Unmanaged LLM endpoint accessed customer PII/IP data with local shared API key.`,
+              action: paused ? 'Awaiting CMDB & egress block approval.' : 'Disabled local key auth, quarantined egress, and registered in CMDB.',
+              agents: ['Asset and Telemetry Agent', 'Policy engine', 'Remediation Agent', 'Knowledge and Learning Agent'],
+            });
+            next.audit.unshift({ what: `Quarantined Shadow AI endpoint ${aiNode}`, how: paused ? 'Pending HITL' : 'Pre-approved by Policy', result: paused ? 'Waiting' : 'Verified', f: 'F-2002' });
+            next.agentStatus['Asset and Telemetry Agent'] = { text: `Classified Shadow AI ${aiNode} and fed Knowledge Graph`, t: next.now };
+            next.agentStatus['Knowledge and Learning Agent'] = { text: `Stored Shadow AI guardrail for ${aiNode}`, t: next.now };
+            next.feed.unshift({ t: next.now, phase: 'Prevent', who: 'Asset and Telemetry Agent', text: `Discovered & classified Shadow AI ${aiNode}; policy quarantined shared-key egress.` });
+            pushLog('WARN', 'Asset and Telemetry Agent', 'discovery.shadow_ai', `Shadow AI ${aiNode} classified & contained`, 'F-2002');
+          } else if (sid === 'zeroday_vpatch') {
+            const host = isRetail ? 'checkout-api-01' : 'portal-web-01';
+            const route = isRetail ? 'POST /checkout/apply-coupon' : 'POST /export/render';
+            upsertFinding('F-1042', {
+              state: paused ? 'suspected' : 'resolved',
+              title: `Zero-day shell behavior on ${host} (${route}) contained via Virtual Patch`,
+              kind: 'Zero-day behavioral · Virtual patch',
+              asset: host,
+              sources: 'Falco, Knowledge Graph, Zero-Day Mitigation Agent',
+              evidence: `Process child spawned unexpected shell from ${route}; no CVE matched.`,
+              action: paused ? 'Containment paused for approval.' : 'ZeroDayMitigationAgent deployed WAF virtual patch & saved Sigma detection.',
+              agents: ['Identity and Behaviour Agent', 'SOC Orchestrator', 'Risk and Correlation Agent', 'Remediation Agent', 'Knowledge and Learning Agent'],
+            });
+            next.contained = !paused;
+            next.intel.unshift({ name: `Zero-day ${route} behavior`, text: `No CVE matched; virtual patch active across Knowledge Graph siblings.`, status: 'Protected', ok: true });
+            next.audit.unshift({ what: `Deployed Zero-Day WAF virtual patch on ${host} (${route})`, how: paused ? 'Paused' : 'ZeroDay Sub-Agent + Policy', result: paused ? 'Waiting' : 'Verified', f: 'F-1042' });
+            next.agentStatus['SOC Orchestrator'] = { text: `Spawned ZeroDayMitigationAgent for ${host}`, t: next.now };
+            next.agentStatus['Risk and Correlation Agent'] = { text: `Fused parallel signals -> Zero-day virtual patch on ${host}`, t: next.now };
+            next.feed.unshift({ t: next.now, phase: 'Respond', who: 'SOC Orchestrator', text: `Spawned ZeroDayMitigationAgent; virtual patch blocked ${route} without waiting for a CVE.` });
+            pushLog('ALERT', 'ZeroDayMitigationAgent', 'zeroday.virtual_patch', `Applied reversible virtual patch on ${host}`, 'F-1042');
+          } else if (sid === 'identity_decoy') {
+            const decoy = next.decoys[0] ? next.decoys[0].name : 'Decoy credential';
+            const role = isRetail ? 'pos-settlement-sp' : 'portal-app-role';
+            if (next.decoys[0]) {
+              next.decoys[0] = { ...next.decoys[0], status: 'Tripped & Blocked', ok: false, text: `Accessed unexpectedly; active session on ${role} immediately revoked.` };
+            }
+            if (next.moving[0]) {
+              next.moving[0] = { ...next.moving[0], status: 'Rotated now', ok: true };
+            }
+            upsertFinding('F-2003', {
+              state: paused ? 'suspected' : 'resolved',
+              title: `Canary ${decoy} touched — ${role} session revoked & rotated`,
+              kind: 'Deception + Moving Target',
+              asset: role,
+              sources: 'Deception Agent, Threat Intel, Moving Target Rotation',
+              evidence: `Touched canary trap linked in Knowledge Graph to ${role}.`,
+              action: paused ? 'Waiting for human approval.' : 'Revoked active tokens and rotated credentials via Moving Target Defense.',
+              agents: ['Deception sensor', 'Threat Intelligence Agent', 'Risk and Correlation Agent', 'Remediation Agent'],
+            });
+            next.audit.unshift({ what: `Revoked ${role} session & rotated creds on decoy trip`, how: 'Policy confidence 1.0', result: 'Verified', f: 'F-2003' });
+            next.agentStatus['Deception sensor'] = { text: `Canary ${decoy} triggered instant containment`, t: next.now };
+            next.feed.unshift({ t: next.now, phase: 'Detect', who: 'Deception sensor', text: `Canary ${decoy} caught intrusion; session revoked & rotated automatically.` });
+            pushLog('ALERT', 'Deception Agent', 'deception.decoy_touched', `Canary ${decoy} trapped attacker -> ${role} rotated`, 'F-2003');
+          } else if (sid === 'supply_chain') {
+            const ci = isRetail ? 'vendor-ci-runner' : 'ci-deploy service account';
+            const repo = isRetail ? 'asteria-storefront (SBOM)' : 'customer-portal (SBOM)';
+            if (next.baselines[0]) {
+              next.baselines[0] = { ...next.baselines[0], status: 'Hardened', ok: true, text: `${ci} token scoped back to authorized pipelines after anomaly.` };
+            }
+            upsertFinding('F-2004', {
+              state: paused ? 'anomaly' : 'resolved',
+              title: `CI/CD token drift & KEV dependency mitigated in ${repo}`,
+              kind: 'Supply chain · SBOM + IAM',
+              asset: repo,
+              sources: 'GitHub Audit, KEV Catalogue, Identity Behaviour Agent',
+              evidence: `${ci} attempted unauthorized repo read alongside CISA KEV library alert.`,
+              action: paused ? 'Pending approval.' : 'Restored branch protection, rotated CI secret, and staged KEV upgrade PR.',
+              agents: ['Vulnerability and Exposure Agent', 'Identity and Behaviour Agent', 'Policy engine', 'Remediation Agent'],
+            });
+            next.audit.unshift({ what: `Locked branch protection & rotated ${ci} token`, how: 'Bounded Autonomy', result: 'Verified', f: 'F-2004' });
+            next.agentStatus['Identity and Behaviour Agent'] = { text: `Stopped unauthorized repo drift by ${ci}`, t: next.now };
+            next.agentStatus['Vulnerability and Exposure Agent'] = { text: `Matched CISA KEV dependency in ${repo} -> fix staged`, t: next.now };
+            next.feed.unshift({ t: next.now, phase: 'Harden', who: 'Identity and Behaviour Agent', text: `Blocked ${ci} lateral repo access and hardened ${repo} branch policy.` });
+            pushLog('NOTICE', 'Policy engine', 'supply_chain.prevented', `Mitigated CI/CD & SBOM drift in ${repo}`, 'F-2004');
+          }
+        });
+
+        next.hist[Math.max(1, next.step)] = next.findings.filter((f) => f.state !== 'resolved').length;
+        return next;
+      });
+
+      const label = scenarioId === 'all' ? 'All 5 prevention scenarios executed by agents' : `Scenario "${scenarioId}" prevented by agents`;
+      toast(label);
+    },
+    [tenant, demoPaused, toast],
+  );
 
   const handleDemoDecide = (id, approved) => {
     const a = demoState.approvals.find((x) => x.id === id);
@@ -580,10 +716,20 @@ export function App() {
           liveData=${liveData}
           demoState=${demoState}
           demoPaused=${demoPaused}
+          tenant=${tenant}
           flowModel=${flowModel}
           selectedAgent=${drawer && drawer.type === 'agent' ? drawer.id : null}
           onSelectAgent=${(id) => setDrawer({ type: 'agent', id })}
           onToggleAutonomy=${handleToggleAutonomy}
+          onRunScenario=${isLive ? async (scenarioId) => {
+            try {
+              const r = await client.runPreventiveScenario(scenarioId);
+              toast(`Preventive SOC scenario started: ${r.scenario || scenarioId}`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : runDemoScenario}
           onRunProactive=${isLive ? async () => {
             try {
               const r = await client.runProactiveCycle();
@@ -621,12 +767,72 @@ export function App() {
           onCloseCase=${handleCloseCase}
           demoState=${demoState}
         />`;
+      case 'discovery':
+        return html`<${AssetDiscoveryView}
+          isLive=${isLive}
+          liveData=${liveData}
+          tenant=${tenant}
+          scenariosRun=${demoState.scenariosRun || {}}
+          onRunScenario=${!isLive ? runDemoScenario : null}
+          onRunDiscoveryScan=${isLive ? async () => {
+            try {
+              const snap = await client.runDiscoveryScan(true);
+              toast(`Discovery scan complete: ${snap.total_assets} assets across 8 domains`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
+          onRebuildKg=${isLive ? async () => {
+            try {
+              const kg = await client.rebuildKnowledgeGraph();
+              toast(`Knowledge Graph rebuilt (${kg.node_count} nodes, ${kg.chain_count} chains)`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
+          onDecideApproval=${handleDecideApproval}
+          onToast=${toast}
+        />`;
       case 'paths':
         return html`<${AttackPathsView}
           isLive=${isLive}
           liveData=${liveData}
           demoState=${demoState}
           onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          onRebuildKg=${isLive ? async () => {
+            try {
+              const kg = await client.rebuildKnowledgeGraph();
+              toast(`Live Azure Knowledge Graph rebuilt (${kg.node_count} nodes, ${kg.chain_count} chains)`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
+          onTriggerLiveAttack=${isLive ? async () => {
+            try {
+              const r = await client.ingestRawLogs({
+                source: 'Azure WAF / Entra Sign-In',
+                rule: 'az.waf.prompt_injection_and_token_probe',
+                severity: 'high',
+                category: 'identity',
+                title: 'Non-privileged user probing vulnerable AI endpoint ai-endpoint-demo',
+                description: 'Unusual sign-in from external IP 185.220.101.44 using non-privileged account std-contractor-dev attempting shared API key brute-force and bulk read on ai-endpoint-demo and storage-account-demo.',
+                entities: {
+                  user: 'std-contractor-dev@example.onmicrosoft.com',
+                  ip: '185.220.101.44',
+                  resource: 'ai-endpoint-demo',
+                  country: 'RO',
+                },
+              });
+              toast(`Live attack ingested (${(r.accepted || []).length} alert) — LangGraph triage & policy block triggered`);
+              setTimeout(() => client.rebuildKnowledgeGraph().then(() => refreshLive()).catch(() => {}), 1400);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
           onGoView=${(v) => { setView(v); window.scrollTo(0, 0); }}
         />`;
       case 'patching':
@@ -642,6 +848,24 @@ export function App() {
           liveData=${liveData}
           demoState=${demoState}
           onOpenCase=${openCaseAndGo}
+          onRunScenario=${isLive ? async (scenarioId) => {
+            try {
+              const r = await client.runPreventiveScenario(scenarioId);
+              toast(`Preventive SOC scenario started: ${r.scenario || scenarioId}`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : runDemoScenario}
+          onRunProactive=${isLive ? async () => {
+            try {
+              const r = await client.runProactiveCycle();
+              toast(`Proactive LangGraph cycle complete (${(r.results || []).length} agents)`);
+              refreshLive();
+            } catch (e) {
+              toast(e.message);
+            }
+          } : null}
         />`;
       case 'approvals':
         return html`<${ApprovalsView}
@@ -790,7 +1014,7 @@ export function App() {
                   <button
                     className="btn btn-ghost btn-sm"
                     onClick=${() => {
-                      setDemoState(createInitialDemoState());
+                      setDemoState(createInitialDemoState(tenant === 't2' ? 't2' : 't1'));
                       setSimRunning(true);
                       toast('Simulation restarted');
                     }}

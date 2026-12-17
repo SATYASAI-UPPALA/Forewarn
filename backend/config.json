@@ -24,7 +24,13 @@
   "change_windows": [],
   "sources": {},
 
-  "llm": { "enabled": "auto", "model": "claude-opus-5-5" },
+  "llm": {
+    "enabled": "auto",
+    "provider": "auto",
+    "nvidia_model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia_base_url": "https://integrate.api.nvidia.com/v1",
+    "anthropic_model": "claude-opus-5-5"
+  },
   "aws": { "enabled": "auto", "region": null },
-  "azure": { "enabled": false, "subscription_id": "" }
+  "azure": { "enabled": true, "subscription_id": "00000000-0000-0000-0000-000000000000" }
 }

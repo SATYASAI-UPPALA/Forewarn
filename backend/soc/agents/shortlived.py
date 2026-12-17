@@ -198,16 +198,35 @@ class ExposureValidationAgent(ShortLived):
     ttl = 30
 
     def run(self):
+        from ..knowledge_graph import compute_contextual_risk, query_entity_context
         f = self.ctx['finding']
-        asset = (f['entities'] or {}).get('host')
+        asset = (f['entities'] or {}).get('host') or (f['entities'] or {}).get('resource')
         item = next((i for i in self.cfg.get('inventory', []) + self.store.mem_get('Vulnerability and Exposure Agent', 'inventory', []) if i['asset'] == asset), {})
         cve = (CVE.findall(f['title']) or [None])[0]
         epss = self.hub.call('intel', 'epss', cve) if cve else None
-        facing, crit = bool(item.get('internet_facing')), asset in self.cfg.get('critical_assets', [])
-        sev = 'critical' if facing and (crit or (epss or 0) >= 0.5) else 'high' if facing or crit else 'medium'
-        note = f"Internet-facing: {'yes' if facing else 'no or unknown'}. Critical asset: {'yes' if crit else 'no'}. " + (f'EPSS {epss:.2f}.' if epss is not None else 'EPSS not available.')
+        kg_ctx = query_entity_context(self.hub, f.get('entities'))
+        facing = bool(item.get('internet_facing')) or any('exposes' in n or 'easm' in n for n in kg_ctx.get('neighbors', []))
+        crit = (asset in self.cfg.get('critical_assets', [])) or bool(kg_ctx.get('crown_jewel_touched'))
+        sev_v = {'critical': 0.95, 'high': 0.78, 'medium': 0.55, 'low': 0.25}.get(f.get('severity', 'medium'), 0.55)
+        if epss is not None:
+            sev_v = max(sev_v, float(epss))
+        ctx_risk = compute_contextual_risk(
+            V=sev_v,
+            E=0.92 if facing else 0.2,
+            P=0.82 if kg_ctx.get('choke_point_chains', 0) else 0.35,
+            B=0.65 if kg_ctx.get('attack_chains') else 0.15,
+            I=0.95 if crit else 0.35,
+            C=0.25 if facing else 0.65,
+        )
+        sev = ctx_risk['severity']
+        note = (
+            f"Contextual Risk R={ctx_risk['score']}/100 ({sev}). "
+            f"Internet-facing: {'yes' if facing else 'no or unknown'}. Critical/Crown Jewel: {'yes' if crit else 'no'}. "
+            + (f"Knowledge Graph neighbors: {len(kg_ctx.get('neighbors', []))}. " if kg_ctx.get('neighbors') else '')
+            + (f'EPSS {epss:.2f}.' if epss is not None else 'EPSS not available.')
+        )
         v = self.think(P.EXPOSURE_VALIDATION, lambda: dict(finding={k: f[k] for k in ('kind', 'title', 'entities', 'detail')}, internet_facing=facing,
-                                                           critical_asset=crit, exploitation_probability=epss, rating_from_rules=sev),
+                                                           critical_asset=crit, contextual_risk=ctx_risk, knowledge_graph=kg_ctx, exploitation_probability=epss, rating_from_rules=sev),
                        schema(severity=enum(*SEV_ORDER), note=STR))
         if v:   # the model may raise the rating, never lower it
             sev = max(sev, v['severity'], key=SEV_ORDER.index)
@@ -225,12 +244,16 @@ class PatchPlannerAgent(ShortLived):
               'exposure': ('Configuration change', 'Record the current rule or policy; re-apply it if the service breaks')}
 
     def run(self):
+        from ..knowledge_graph import query_entity_context
         f = self.ctx['finding']
         route, rollback = self.ROUTES.get(f['kind'], ('Manual review', 'No change is made'))
         target = (f['entities'] or {}).get('host') or (f['entities'] or {}).get('resource') or f['id']
-        plan = f'Route: {route}. Steps: test in staging, apply to {target}, rescan. Rollback: {rollback}.'
+        kg_ctx = query_entity_context(self.hub, f.get('entities'))
+        choke_hint = f" Knowledge Graph choke point cutting {kg_ctx['choke_point_chains']} chain(s)." if kg_ctx.get('choke_point_chains') else ''
+        owner_hint = f" Owner: {', '.join(kg_ctx['owners'])}." if kg_ctx.get('owners') else ''
+        plan = f'Route: {route}. Steps: test in staging, apply to {target}, rescan. Rollback: {rollback}.{choke_hint}{owner_hint}'
         v = self.hub.llm.ask(P.PATCH, dict(finding={k: f[k] for k in ('kind', 'title', 'severity', 'entities', 'detail')}, target=target,
-                                           default_route=route, default_rollback=rollback), PATCH_SCHEMA, self.name, effort='medium')
+                                           knowledge_graph=kg_ctx, default_route=route, default_rollback=rollback), PATCH_SCHEMA, self.name, effort='medium')
         if v:   # the plan is text for the approver to read; applying a patch still always needs a person
             plan = f"Route: {route}. Steps: {str(v['steps'])[:900]} Rollback: {str(v['rollback'])[:400]} Risk of making the change: {v['risk']}."
         self.store.update('findings', f['id'], detail=f['detail'] + ' Plan: ' + plan)
@@ -303,10 +326,12 @@ class ZeroDayMitigationAgent(ShortLived):
     ttl = 45
 
     def run(self):
+        from ..knowledge_graph import query_entity_context
         a = self.ctx['alert']
         e = a.get('entities') or {}
         target = e.get('host') or e.get('resource') or e.get('ip') or e.get('user') or self.case_id
         assets = self.store.mem_get('Asset and Telemetry Agent', 'assets', {})
+        kg_ctx = query_entity_context(self.hub, e)
         prefix = str(target).rsplit('-', 1)[0] if '-' in str(target) else str(target)
         siblings = sorted(k for k in assets if k != target and prefix and prefix in k)[:10]
 
@@ -319,7 +344,10 @@ class ZeroDayMitigationAgent(ShortLived):
         else:
             mitigation = f"Apply temporary least-privilege restriction and conditional access block on {target} until root flaw is patched."
             rollback = f"Restore previous policy/role rule for {target} after vendor fix verification."
-        sib_note = f"Check sibling assets ({', '.join(siblings)}) for matching behavior." if siblings else 'Hunt across peer hosts in the same environment for matching rule/process activity.'
+        kg_neighbors = kg_ctx.get('neighbors', [])
+        sib_note = (f"Check sibling assets ({', '.join(siblings)}) " if siblings else 'Hunt peer hosts ') + (
+            f"and Knowledge Graph neighbors ({'; '.join(kg_neighbors[:4])}) for matching behavior." if kg_neighbors else 'for matching rule/process activity.'
+        )
 
         v = self.think(
             P.ZERO_DAY,
@@ -329,6 +357,7 @@ class ZeroDayMitigationAgent(ShortLived):
                 investigations=self.ctx.get('investigations', []),
                 target=target,
                 sibling_candidates=siblings,
+                knowledge_graph=kg_ctx,
             ),
             ZERO_DAY_SCHEMA,
             effort='medium',

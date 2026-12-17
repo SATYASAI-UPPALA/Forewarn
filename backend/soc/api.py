@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, urlparse
 
 from .agents import prompts as P, shortlived as S
 from .normalizer import normalize_batch
+from .discovery import run_discovery_cycle
+from .knowledge_graph import build_knowledge_graph
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -138,6 +140,15 @@ def make_handler(hub):
                 if p == '/':
                     with open(os.path.join(HERE, 'live.html'), 'rb') as f:
                         return self.send(200, f.read(), 'text/html')
+                if p == '/demo':
+                    with open(os.path.join(HERE, 'demo.html'), 'rb') as f:
+                        return self.send(200, f.read(), 'text/html')
+                if p == '/api/demo/state':
+                    return self.send(200, hub.prevent.state() if getattr(hub, 'prevent', None) else {'error': 'PreventiveSOC not started'})
+                if p == '/api/demo/kg':
+                    return self.send(200, hub.prevent.kg.snapshot() if getattr(hub, 'prevent', None) else {})
+                if p == '/api/demo/predictions':
+                    return self.send(200, hub.prevent.predictions if getattr(hub, 'prevent', None) else [])
                 if p == '/console':
                     return self._serve_file('index.html')
                 if p.startswith('/frontend/'):
@@ -145,11 +156,13 @@ def make_handler(hub):
                 if p == '/api/stream':
                     return self._stream_sse()
                 if p == '/api/health':
+                    score = next((c.secure_score() if hasattr(c, 'secure_score') else None for c in hub.connectors if c.connected), None)
                     return self.send(200, dict(
                         status='ok', engine=getattr(hub, 'engine', 'standard'), uptime_seconds=int(time.time() - hub.started), queue=hub.q.qsize(), processed=hub.processed,
                         autonomy=hub.policy.autonomy, actions='live' if hub.cfg.get('execute') and hub.gateway.handlers else 'dry-run',
-                        model=dict(enabled=hub.llm.enabled, name=hub.llm.model if hub.llm.enabled else None, note=hub.llm.why),
+                        model=dict(enabled=hub.llm.enabled, provider=getattr(hub.llm, 'provider', None) if hub.llm.enabled else None, name=hub.llm.model if hub.llm.enabled else None, note=hub.llm.why),
                         connectors=[c.info() for c in hub.connectors],
+                        secure_score=score,
                         ingest_sources=sorted(hub.ingest_stats.values(), key=lambda x: x['last_ts'] or 0, reverse=True),
                         auth_required=bool(token),
                     ))
@@ -168,6 +181,7 @@ def make_handler(hub):
                         inventory=hub.cfg.get('inventory', []) + hub.agents['vuln'].mem('inventory', []),
                         change_windows=hub.change_windows(),
                         allowlist=hub.cfg.get('allowlist', []),
+                        autonomy_tiers=hub.policy.tiers_summary(),
                     ))
                 if p == '/api/agents':
                     return self.send(200, dict(
@@ -215,6 +229,16 @@ def make_handler(hub):
                     return self.send(200, store.q('SELECT * FROM approvals ORDER BY ts DESC LIMIT ?', (limit,)))
                 if p == '/api/actions':
                     return self.send(200, store.q('SELECT * FROM actions ORDER BY ts DESC LIMIT ?', (limit,)))
+                if p == '/api/discovery':
+                    snap = store.mem_get('discovery', 'snapshot')
+                    if not snap:
+                        snap = run_discovery_cycle(hub, queue_hitl=False)
+                    return self.send(200, snap)
+                if p == '/api/knowledge-graph':
+                    kg = store.mem_get('knowledge_graph', 'graph')
+                    if not kg:
+                        kg = build_knowledge_graph(hub)
+                    return self.send(200, kg)
                 return self.send(404, {'error': 'Not found'})
             except Exception as e:
                 return self.send(500, {'error': f'{type(e).__name__}: {e}'})
@@ -250,6 +274,21 @@ def make_handler(hub):
                             deduped += 1
                         accepted.append(aid)
                     return self.send(202, {'accepted': accepted, 'normalized_count': len(accepted), 'deduplicated': deduped, 'formats': fmts})
+                if p == '/api/telemetry':
+                    evs = body if isinstance(body, list) else body.get('events', [body])
+                    out = [hub.prevent.kg.observe(e) for e in evs[:500] if getattr(hub, 'prevent', None) and isinstance(e, dict) and e.get('actor')]
+                    return self.send(202, {'accepted': len(out), 'departures': sum(len(o) for o in out)})
+                m = re.fullmatch(r'/api/demo/scenario/(\w+)', p)
+                if m:
+                    if not getattr(hub, 'prevent', None):
+                        return self.send(400, {'error': 'PreventiveSOC not running'})
+                    try:
+                        sc = hub.prevent.run_scenario(m[1])
+                    except KeyError as e:
+                        return self.send(404, {'error': str(e)})
+                    except ValueError as e:
+                        return self.send(409, {'error': str(e)})
+                    return self.send(202, {'ok': True, 'scenario': sc['name']})
                 if p == '/api/connectors/poll':
                     polled, exposures = 0, 0
                     for c in hub.connectors:
@@ -267,6 +306,12 @@ def make_handler(hub):
                         res = hub.run_proactive_cycle()
                         return self.send(200, {'ok': True, 'cycle_id': res.get('cycle_id'), 'results': res.get('results', [])})
                     return self.send(400, {'error': 'Proactive LangGraph cycle requires langgraph engine'})
+                if p == '/api/discovery/scan':
+                    snap = run_discovery_cycle(hub, queue_hitl=bool(body.get('queue_hitl', True)))
+                    build_knowledge_graph(hub)
+                    return self.send(200, snap)
+                if p == '/api/knowledge-graph/rebuild':
+                    return self.send(200, build_knowledge_graph(hub, refresh_discovery=True))
                 m = re.fullmatch(r'/api/approvals/([\w-]+)', p)
                 if m:
                     if body.get('decision') not in ('approve', 'decline'):

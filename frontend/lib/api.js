@@ -39,11 +39,17 @@ export class SocApiClient {
     return h;
   }
 
-  async get(path) {
-    const r = await fetch(this.baseUrl + path, { headers: this.headers() });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-    return data;
+  async get(path, timeoutMs = 10000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const r = await fetch(this.baseUrl + path, { headers: this.headers(), signal: ctrl ? ctrl.signal : undefined });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async post(path, body, contentType = 'application/json') {
@@ -64,18 +70,27 @@ export class SocApiClient {
   }
 
   async fetchSnapshot(selectedCaseId = null) {
-    const [health, agents, alerts, cases, findings, approvals, actions, events, kb, config, graph] = await Promise.all([
+    const safeGet = (p, fallback) => this.get(p).catch(() => fallback);
+    const [
+      health, agents, alerts, cases, findings, approvals, actions, events,
+      kb, config, graph, discovery, knowledgeGraph, prevent, preventKg, preventPredictions,
+    ] = await Promise.all([
       this.get('/api/health'),
       this.get('/api/agents?limit=80'),
-      this.get('/api/alerts?limit=500'),
-      this.get('/api/cases?limit=500'),
-      this.get('/api/findings?limit=500'),
-      this.get('/api/approvals?limit=500'),
-      this.get('/api/actions?limit=500'),
-      this.get('/api/events?limit=500'),
-      this.get('/api/knowledge').catch(() => ({ patterns: [] })),
-      this.get('/api/config').catch(() => null),
-      this.get('/api/graph').catch(() => null),
+      safeGet('/api/alerts?limit=500', []),
+      safeGet('/api/cases?limit=500', []),
+      safeGet('/api/findings?limit=500', []),
+      safeGet('/api/approvals?limit=500', []),
+      safeGet('/api/actions?limit=500', []),
+      safeGet('/api/events?limit=500', []),
+      safeGet('/api/knowledge', { patterns: [] }),
+      safeGet('/api/config', null),
+      safeGet('/api/graph', null),
+      safeGet('/api/discovery', null),
+      safeGet('/api/knowledge-graph', null),
+      safeGet('/api/demo/state', null),
+      safeGet('/api/demo/kg', null),
+      safeGet('/api/demo/predictions', []),
     ]);
 
     let caseId = selectedCaseId;
@@ -96,6 +111,11 @@ export class SocApiClient {
       kb: (kb && kb.patterns) || [],
       config,
       graph,
+      discovery,
+      knowledgeGraph,
+      prevent,
+      preventKg,
+      preventPredictions,
       caseSel: caseId,
       caseD,
     };
@@ -175,6 +195,18 @@ export class SocApiClient {
 
   runProactiveCycle() {
     return this.post('/api/proactive/run', { by: 'Console analyst' });
+  }
+
+  runPreventiveScenario(name) {
+    return this.post('/api/demo/scenario/' + encodeURIComponent(name), { by: 'Console analyst' });
+  }
+
+  runDiscoveryScan(queueHitl = true) {
+    return this.post('/api/discovery/scan', { queue_hitl: queueHitl, by: 'Console analyst' });
+  }
+
+  rebuildKnowledgeGraph() {
+    return this.post('/api/knowledge-graph/rebuild', { by: 'Console analyst' });
   }
 
   ingestRawLogs(payload) {

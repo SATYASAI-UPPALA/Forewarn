@@ -2,91 +2,198 @@ import { html, useState } from '../lib/html.js';
 import { AG_COLS, AG_NODES } from '../data/demoData.js';
 import { lt } from '../lib/format.js';
 import { EmptyState, KpiCard, Panel, SeverityPill } from '../components/Common.js';
+import { KnowledgeGraphViz } from '../components/KnowledgeGraphViz.js';
+import { LiveAzureAttackCanvas } from '../components/LiveAzureAttackCanvas.js';
 
-export function AttackPathsView({ isLive, liveData, demoState, onOpenFinding, onGoView }) {
+export function AttackPathsView({ isLive, liveData, demoState, onOpenFinding, onRebuildKg, onTriggerLiveAttack, onGoView }) {
   const [pathSel, setPathSel] = useState(null);
+  const [kgMode, setKgMode] = useState('canvas');
 
   if (isLive) {
     if (!liveData) return html`<${Panel}><${EmptyState} text="Waiting for backend telemetry..." /></${Panel}>`;
     const paths = liveData.findings.filter((f) => f.kind === 'attack-path');
-    const crit = (liveData.config && liveData.config.critical_assets) || [];
-    const openItems = [
-      ...liveData.findings.filter((f) => f.status === 'open' && f.kind !== 'attack-path').map((f) => ({ id: f.id, title: f.title, entities: f.entities || {} })),
-      ...liveData.cases.filter((c) => c.status !== 'closed').map((c) => ({ id: c.id, title: c.title, entities: c.entities || {} })),
-    ];
+    const kg = liveData.knowledgeGraph || {
+      schema_version: 'hybrid-azure-kg-v2',
+      node_count: 0,
+      edge_count: 0,
+      crown_jewel_count: 0,
+      technique_count: 0,
+      chain_count: 0,
+      choke_point_count: 0,
+      nodes: [],
+      edges: [],
+      chains: [],
+      choke_points: [],
+      agent_feeds: [],
+      crown_jewel_names: [],
+    };
+    const crit = [...new Set([
+      ...((liveData.config && liveData.config.critical_assets) || []),
+      ...((kg && kg.crown_jewel_names) || []),
+    ])];
     const ag = liveData.agents.long_lived.find((a) => a.name === 'Attack Path Agent');
-
-    // Build dynamic SVG topology from live items -> shared entities -> critical assets
-    const nodes = [];
-    const edges = [];
-    openItems.slice(0, 4).forEach((it, idx) => {
-      nodes.push({ id: it.id, col: 0, row: idx, title: it.id, sub: it.title.slice(0, 22) });
-      const vals = Object.values(it.entities || {}).filter(Boolean);
-      vals.slice(0, 2).forEach((v, vi) => {
-        const entId = `ent:${v}`;
-        if (!nodes.some((n) => n.id === entId)) {
-          nodes.push({ id: entId, col: 1, row: nodes.filter((n) => n.col === 1).length, title: String(v).slice(0, 22), sub: 'Shared entity' });
-        }
-        edges.push({ from: it.id, to: entId, live: true });
-        if (crit.includes(v)) {
-          const cid = `crit:${v}`;
-          if (!nodes.some((n) => n.id === cid)) {
-            nodes.push({ id: cid, col: 2, row: nodes.filter((n) => n.col === 2).length, title: String(v), sub: 'Critical asset', crown: true });
-          }
-          edges.push({ from: entId, to: cid, live: true });
-        }
-      });
-    });
-
-    crit.forEach((c) => {
-      const cid = `crit:${c}`;
-      if (!nodes.some((n) => n.id === cid)) {
-        nodes.push({ id: cid, col: 2, row: nodes.filter((n) => n.col === 2).length, title: c, sub: 'Critical asset', crown: true });
-      }
-    });
-
-    const pos = (n) => [24 + n.col * 340, 48 + n.row * 74];
-    const h = Math.max(240, 60 + Math.max(nodes.filter((n) => n.col === 0).length, nodes.filter((n) => n.col === 1).length, nodes.filter((n) => n.col === 2).length, 1) * 76);
 
     return html`
       <div>
         <div className="kpis" style=${{ marginBottom: '16px' }}>
-          <${KpiCard} label="Attack paths discovered" value=${paths.length} tone=${paths.length ? 'tone-orange' : ''} foot="Multi-hop chains to critical assets" />
-          <${KpiCard} label="Open exposures & cases" value=${openItems.length} foot="Nodes modelled by Attack Path Agent" />
-          <${KpiCard} label="Critical assets configured" value=${crit.length} foot=${crit.length ? crit.join(', ') : 'Set critical_assets in backend/config.json'} />
+          <${KpiCard} label="Live KG nodes · edges" value=${`${kg.node_count || 0} · ${kg.edge_count || 0}`} tone="tone-blue" foot="Built live from Azure Resource Manager, RBAC & Defender" />
+          <${KpiCard} label="Attack chains to crown jewels" value=${kg.chain_count || 0} tone=${kg.chain_count ? 'tone-orange' : 'tone-green'} foot=${`${crit.length} crown-jewel targets tracked`} />
+          <${KpiCard} label="MITRE patterns · Choke points" value=${`${kg.technique_count || 0} · ${kg.choke_point_count || 0}`} tone="tone-violet" foot="Shared pivots breaking multiple chains at once" />
+          <${KpiCard} label="Attack-path findings" value=${paths.length} tone=${paths.length ? 'tone-orange' : ''} foot=${ag ? ag.last_action || 'Continuously evaluated' : 'Attack Path Agent'} />
         </div>
 
-        <${Panel} title="Live attack graph" sub=${ag ? ag.error || ag.last_action : ''}>
-          ${nodes.length
-            ? html`
-                <div className="ag-wrap">
-                  <svg className="ag" viewBox=${`0 0 920 ${h}`} role="img" aria-label="Live attack graph">
-                    <text className="col" x="24" y="24">Open weakness or case</text>
-                    <text className="col" x="364" y="24">Shared identity / host / resource</text>
-                    <text className="col" x="704" y="24">Critical asset</text>
-                    ${edges.map((e, idx) => {
-                      const a = nodes.find((n) => n.id === e.from);
-                      const b = nodes.find((n) => n.id === e.to);
-                      if (!a || !b) return null;
-                      const [x1, y1] = pos(a);
-                      const [x2, y2] = pos(b);
-                      return html`<path key=${idx} className="ag-e live" style=${{ '--c': 'var(--s-suspected)' }} d=${`M${x1 + 190} ${y1 + 26}C${x1 + 250} ${y1 + 26},${x2 - 60} ${y2 + 26},${x2} ${y2 + 26}`} />`;
-                    })}
-                    ${nodes.map((n) => {
-                      const [x, y] = pos(n);
-                      return html`
-                        <g key=${n.id} className=${`ag-n ${n.crown ? 'crown hot' : 'hot'}`} style=${{ '--c': n.crown ? 'var(--s-confirmed)' : 'var(--blue)' }}>
-                          <rect x=${x} y=${y} width="190" height="52" rx="10" />
-                          <text className="t" x=${x + 12} y=${y + 22}>${n.title}</text>
-                          <text className="s" x=${x + 12} y=${y + 39}>${n.sub}</text>
-                        </g>
-                      `;
-                    })}
-                  </svg>
-                </div>
-              `
-            : html`<${EmptyState} text="No open weaknesses or critical assets to graph yet. Configure critical_assets in backend/config.json or ingest alerts." />`}
+        <${Panel}
+          title="Live Azure Security Knowledge Graph & End-to-End Agent Flow"
+          sub="Interactive Azure force-graph + synchronized agent flowchart showing Discovery -> Patterns -> Vulnerabilities -> Non-Privileged Attack -> Policy Block"
+          end=${html`
+            <div className="filters" role="group" aria-label="Knowledge graph mode">
+              <button aria-pressed=${kgMode === 'canvas'} onClick=${() => setKgMode('canvas')}>Force Graph + Agent Flow</button>
+              <button aria-pressed=${kgMode === 'matrix'} onClick=${() => setKgMode('matrix')}>4-Column Graph Matrix</button>
+            </div>
+          `}
+        >
+          ${(kg.nodes || []).length
+            ? kgMode === 'canvas'
+              ? html`<${LiveAzureAttackCanvas} kg=${kg} liveData=${liveData} onTriggerLiveAttack=${onTriggerLiveAttack} onRebuildKg=${onRebuildKg} />`
+              : html`<${KnowledgeGraphViz} kg=${kg} isLive=${true} onRebuildKg=${onRebuildKg} />`
+            : html`<${EmptyState} text="No live Knowledge Graph nodes yet. Click Sync cloud or Rebuild Knowledge Graph to pull Azure assets." />`}
         </${Panel}>
+
+        <div className="g">
+          <${Panel} className="c7" title="Live Azure multi-hop attack chains" sub=${`${(kg.chains || []).length} computed paths to crown jewels`}>
+            ${(kg.chains || []).length
+              ? html`
+                  <div className="logwrap">
+                    <table className="logs inc">
+                      <thead><tr><th>ID</th><th>Hops</th><th>Chain Summary</th><th>Target</th><th>Relations</th></tr></thead>
+                      <tbody>
+                        ${(kg.chains || []).map(
+                          (c) => html`
+                            <tr key=${c.id}>
+                              <td className="num">${c.id}</td>
+                              <td className="num">${c.hops}</td>
+                              <td>${c.summary}</td>
+                              <td><span className="pill tone-pink">${c.target_label}</span></td>
+                              <td><small>${(c.rels || []).join(', ')}</small></td>
+                            </tr>
+                          `
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                `
+              : html`<${EmptyState} text="No live attack chains computed yet." />`}
+          </${Panel}>
+
+          <${Panel} className="c5" title="Top choke points & agent feeds" sub="Breaking one choke point severs multiple attack paths">
+            ${(kg.choke_points || []).length
+              ? html`
+                  <ul className="rowlist" style=${{ marginBottom: '12px' }}>
+                    ${(kg.choke_points || []).slice(0, 6).map(
+                      (cp) => html`
+                        <li key=${cp.id || cp.label}>
+                          <span>${cp.label}<small>${cp.domain || cp.node_type || 'Choke point'}</small></span>
+                          <span className="warn">${cp.chains_cut} chain(s)</span>
+                        </li>
+                      `
+                    )}
+                  </ul>
+                `
+              : null}
+            ${(kg.agent_feeds || []).length
+              ? html`
+                  <ul className="rowlist">
+                    ${(kg.agent_feeds || []).map(
+                      (af) => html`
+                        <li key=${af.agent}>
+                          <span>${af.agent}<small>${af.reads}</small></span>
+                          <span className="ok">Fed</span>
+                        </li>
+                      `
+                    )}
+                  </ul>
+                `
+              : html`<${EmptyState} text="Agent feeds populate after Knowledge Graph build." />`}
+          </${Panel}>
+        </div>
+
+        <div className="g">
+          <${Panel}
+            className="c6"
+            title="Privileged Identity Patterns"
+            sub=${`${((kg.identity_summary || {}).privileged_count) || 0} privileged Azure principals & RBAC escalation patterns`}
+            end=${html`<span className="pill tone-red">High Blast Radius</span>`}
+          >
+            ${((kg.privileged_patterns && kg.privileged_patterns.rules) || []).length
+              ? html`
+                  <div className="filters" style=${{ marginBottom: '12px' }}>
+                    ${kg.privileged_patterns.rules.map(
+                      (r) => html`<span key=${r.name} className="pill tone-orange">${r.name} · ${r.count}</span>`
+                    )}
+                  </div>
+                `
+              : null}
+            ${((kg.privileged_patterns && kg.privileged_patterns.identities) || []).length
+              ? html`
+                  <div className="logwrap">
+                    <table className="logs">
+                      <thead><tr><th>Principal</th><th>Azure RBAC / Entra Roles</th><th>Matched Pattern</th><th>Risk</th></tr></thead>
+                      <tbody>
+                        ${kg.privileged_patterns.identities.slice(0, 12).map(
+                          (id) => html`
+                            <tr key=${id.id}>
+                              <td><b>${id.name}</b><small>${id.kind}</small></td>
+                              <td><small>${(id.roles || []).join(', ')} (${(id.scopes || []).join(', ')})</small></td>
+                              <td><small>${(id.matched_patterns || []).join(' · ')}</small></td>
+                              <td className="num"><span className="pill tone-red">${id.risk_score}</span></td>
+                            </tr>
+                          `
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                `
+              : html`<${EmptyState} text="No privileged identities mapped yet. Click Rebuild Knowledge Graph to pull Azure RBAC." />`}
+          </${Panel}>
+
+          <${Panel}
+            className="c6"
+            title="Non-Privileged Identity Patterns"
+            sub=${`${((kg.identity_summary || {}).non_privileged_count) || 0} standard/read-only principals · ${(kg.identity_summary || {}).entra_graph_connected ? 'Entra Graph User.Read.All ON' : 'Azure RBAC active (grant Graph User.Read.All to include unassigned bulk users)'}`}
+            end=${html`<span className="pill tone-green">Baseline & Drift Watch</span>`}
+          >
+            ${((kg.non_privileged_patterns && kg.non_privileged_patterns.rules) || []).length
+              ? html`
+                  <div className="filters" style=${{ marginBottom: '12px' }}>
+                    ${kg.non_privileged_patterns.rules.map(
+                      (r) => html`<span key=${r.name} className="pill tone-teal">${r.name} · ${r.count}</span>`
+                    )}
+                  </div>
+                `
+              : null}
+            ${((kg.non_privileged_patterns && kg.non_privileged_patterns.identities) || []).length
+              ? html`
+                  <div className="logwrap">
+                    <table className="logs">
+                      <thead><tr><th>Principal</th><th>Assigned Roles</th><th>Pattern Classification</th><th>Risk</th></tr></thead>
+                      <tbody>
+                        ${kg.non_privileged_patterns.identities.slice(0, 12).map(
+                          (id) => html`
+                            <tr key=${id.id}>
+                              <td><b>${id.name}</b><small>${id.kind}</small></td>
+                              <td><small>${(id.roles || []).join(', ')} (${(id.scopes || []).join(', ')})</small></td>
+                              <td><small>${(id.matched_patterns || []).join(' · ')}</small></td>
+                              <td className="num"><span className="pill tone-blue">${id.risk_score}</span></td>
+                            </tr>
+                          `
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                `
+              : html`<${EmptyState} text="No non-privileged identities mapped yet. Assign Reader role to bulk users or grant Graph User.Read.All." />`}
+          </${Panel}>
+        </div>
 
         <div className="g">
           <${Panel} className="c12" title="Attack-path findings">

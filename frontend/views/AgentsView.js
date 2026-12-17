@@ -3,6 +3,7 @@ import { ICONS } from '../lib/icons.js';
 import { AGENTS, AG_META, PHASES, SCRIPT, SPECIALISTS, TONE, TONE_VAR } from '../data/demoData.js';
 import { cap, lt, words } from '../lib/format.js';
 import { EmptyState, KpiCard, Panel } from '../components/Common.js';
+import { LangGraphWorkflowBoard } from '../components/LangGraphWorkflowBoard.js';
 
 function LiveAgentMesh({ orchestrator, longLived, selected, onSelect }) {
   const cx = 290;
@@ -40,16 +41,23 @@ function LiveAgentMesh({ orchestrator, longLived, selected, onSelect }) {
         const isWorking = activeSet.has(a.name);
         const hasActed = !!a.last_ts;
         const c = toneFor(a);
+        const pathD = `M${cx} ${cy} L${x.toFixed(1)} ${y.toFixed(1)}`;
         return html`
-          <line
-            key=${a.name}
-            className=${`lk ${isWorking ? 'on' : hasActed ? 'used' : ''}`}
-            style=${{ '--c': c }}
-            x1=${cx}
-            y1=${cy}
-            x2=${x.toFixed(1)}
-            y2=${y.toFixed(1)}
-          />
+          <g key=${a.name}>
+            <line
+              className=${`lk ${isWorking ? 'on' : hasActed ? 'used' : ''}`}
+              style=${{ '--c': c }}
+              x1=${cx}
+              y1=${cy}
+              x2=${x.toFixed(1)}
+              y2=${y.toFixed(1)}
+            />
+            ${isWorking || hasActed
+              ? html`<circle r=${isWorking ? 3 : 2} fill=${c} opacity=${isWorking ? 0.95 : 0.45}>
+                  <animateMotion dur=${isWorking ? '1.3s' : '3.2s'} repeatCount="indefinite" path=${pathD} />
+                </circle>`
+              : null}
+          </g>
         `;
       })}
 
@@ -93,7 +101,7 @@ function LiveAgentMesh({ orchestrator, longLived, selected, onSelect }) {
   `;
 }
 
-export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
+export function AgentsView({ isLive, liveData, demoState, onOpenCase, onRunScenario, onRunProactive }) {
   const [agentSel, setAgentSel] = useState(null);
 
   if (isLive) {
@@ -101,9 +109,20 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
     const o = liveData.agents.orchestrator;
     const sl = liveData.agents.short_lived;
     const ll = liveData.agents.long_lived;
+    const prev = liveData.prevent;
     const sel = agentSel || o.name;
     const selObj = sel === o.name ? o : ll.find((x) => x.name === sel) || o;
     const selEvents = (liveData.events || []).filter((e) => e.agent === selObj.name).slice(0, 5);
+    const prevScRunning = prev && prev.scenario && prev.scenario.running;
+    const prevReady = prev && prev.ready && prev.ready.baseline && prev.scans > 0;
+    const prevMotives = prev ? [
+      ['AssetDiscoveryAgent', '30 s loop', 'Correlate multi-source cloud & host inventory (plus local host/ports) into Knowledge Graph', `${(prev.kpis || {}).assets || 0} assets · ${(prev.kpis || {}).graph_nodes || 0} KG nodes`],
+      ['BehaviourPredictionAgent', '2 s loop', 'Predict attacker next MITRE step & sever attack path before crown jewel compromise', `${(prev.kpis || {}).predictions || 0} active predictions · ${(prev.kpis || {}).prevented || 0} prevented`],
+      ['RuntimeGuardAgent', '400 ms loop', 'Monitor protected Payments API live; kill compromised process in ms & restore inside 15m SLA', `${(prev.app && prev.app.state ? prev.app.state : 'watching').toUpperCase()} · port ${(prev.app && prev.app.port) || 9101}`],
+      ['VulnScannerAgent', `${prev.scan_interval || 20} s loop`, 'Rank open CVEs using CVSS × CISA KEV × FIRST EPSS × public reachability', `Scan #${prev.scans || 0} · ${(prev.kpis || {}).kev_open || 0}/${(prev.kpis || {}).open_vulns || 0} KEV/open`],
+      ['NetworkTrafficAgent', '1 s loop', 'Detect port sweeps, new internal paths, C2 beaconing & egress anomalies vs 14d baseline', `${(prev.network && prev.network.flows) || 0} flows · ${((prev.network && prev.network.anomalies) || []).length} anomalies`],
+      ['PreemptiveHuntAgent', 'Dynamic (depth <= 3)', 'Spawned by hub when prediction/compromise fires; hunt evidence & enforce bounded policy controls', `${(prev.kpis || {}).agents_spawned || 0} spawned · ${(prev.kpis || {}).live_actions || 0} live actions`],
+    ] : [];
 
     return html`
       <div>
@@ -174,6 +193,68 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
               : html`<${EmptyState} text="No recent events from this agent." />`}
           </${Panel}>
         </div>
+
+        ${prev
+          ? html`
+              <div className="g">
+                <${Panel}
+                  className="c12"
+                  title="Autonomous Preventive Agents · Real-Time Motives & Live Scenarios"
+                  sub=${`Phase: ${cap(prev.phase || 'watching')} · ${(prev.kpis || {}).assets || 0} estate assets · ${(prev.kpis || {}).baselines || 0} behaviour baselines · Protected app ${(prev.app && prev.app.state || 'healthy').toUpperCase()}`}
+                  end=${html`
+                    <div className="livebar-acts">
+                      ${onRunProactive
+                        ? html`<button className="btn btn-ghost btn-sm" onClick=${onRunProactive}>Run proactive wave</button>`
+                        : null}
+                      ${onRunScenario
+                        ? html`
+                            <button className="btn btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('privileged')}>▶ Admin takeover</button>
+                            <button className="btn btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('external')}>▶ External CVE</button>
+                            <button className="btn btn-sm" disabled=${!prevReady || prevScRunning} onClick=${() => onRunScenario('webshell')}>▶ Web-shell attack</button>
+                          `
+                        : null}
+                    </div>
+                  `}
+                >
+                  <div className="sc-grid" style=${{ marginBottom: '14px' }}>
+                    ${prevMotives.map(
+                      ([name, cadence, motive, stat]) => html`
+                        <div key=${name} className="sc-card">
+                          <div className="sc-top">
+                            <span className="pill tone-violet">${cadence}</span>
+                            <span className="num" style=${{ fontSize: '11.5px', color: 'var(--teal)' }}>${stat}</span>
+                          </div>
+                          <b>${name}</b>
+                          <p>${motive}</p>
+                        </div>
+                      `
+                    )}
+                  </div>
+                  ${(prev.tree || []).length
+                    ? html`
+                        <div className="logwrap">
+                          <table className="logs">
+                            <thead><tr><th>Agent Factory Tree (Live Spawn / Retire)</th><th>Depth</th><th>Status</th><th>Motive / Question</th></tr></thead>
+                            <tbody>
+                              ${[...prev.tree].slice(-8).reverse().map(
+                                (r) => html`
+                                  <tr key=${r.id}>
+                                    <td><b>${r.agent}</b>${r.parent_id ? html`<small>Parent: ${r.parent_id}</small>` : ''}</td>
+                                    <td className="num">d${r.depth || 1}</td>
+                                    <td><span className=${r.status === 'running' ? 'pill tone-blue' : r.status === 'done' ? 'ok' : 'warn'}>${cap(r.status)}</span></td>
+                                    <td><small>${r.question || r.summary || 'Autonomous preventive execution'}</small></td>
+                                  </tr>
+                                `
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      `
+                    : html`<${EmptyState} text="No Agent Factory spawns yet. Trigger one of the live attack buttons above to watch parent agents create and retire child specialists." />`}
+                </${Panel}>
+              </div>
+            `
+          : null}
 
         <div className="g">
           <${Panel} className="c12" title="All long-lived agents" sub="They keep memory between alerts and run on the hub's schedule">
@@ -248,22 +329,13 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
               <div className="g">
                 <${Panel}
                   className="c12"
-                  title="LangGraph StateGraphs & Checkpointed Threads"
-                  sub=${`Checkpointer: ${liveData.graph.checkpointer} · 3 compiled StateGraphs`}
+                  title="LangGraph StateGraphs & Checkpointed Choreography"
+                  sub=${`Checkpointer: ${liveData.graph.checkpointer} · 3 compiled StateGraphs · Click any node to trace decision flow`}
                 >
-                  <div className="arch-strip" style=${{ marginTop: 0, marginBottom: '16px', gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                    ${Object.entries(liveData.graph.graphs || {}).map(
-                      ([gname, ginfo]) => html`
-                        <div key=${gname} className="arch-card">
-                          <b>${gname}</b>
-                          <p>${(ginfo.nodes || []).filter((n) => !n.startsWith('__')).join(' → ')}</p>
-                        </div>
-                      `
-                    )}
-                  </div>
+                  <${LangGraphWorkflowBoard} isLive=${true} liveData=${liveData} onInspectAgent=${setAgentSel} />
                   ${(liveData.graph.recent_threads || []).length
                     ? html`
-                        <div className="logwrap">
+                        <div className="logwrap" style=${{ marginTop: '18px' }}>
                           <table className="logs">
                             <thead><tr><th>Thread ID</th><th>Graph</th><th>Status</th><th>Case</th><th>Node trace</th></tr></thead>
                             <tbody>
@@ -282,7 +354,7 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
                           </table>
                         </div>
                       `
-                    : html`<${EmptyState} text="No LangGraph threads executed yet. Ingest logs or run a proactive wave to see checkpoint traces." />`}
+                    : html`<${EmptyState} text="No LangGraph threads executed yet. Ingest logs or run a proactive wave to see live checkpoint traces below." />`}
                 </${Panel}>
               </div>
             `
@@ -386,17 +458,29 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
               fill="url(#radarGradDemo)"
             />
             ${pts.map(
-              (p) => html`
-                <line
-                  key=${p[0]}
-                  className=${`lk${latest === p[0] ? ' on' : S.agentStatus[p[0]] ? ' used' : ''}`}
-                  style=${{ '--c': TONE_VAR[TONE[AG_META[p[0]][0]]] }}
-                  x1=${cx}
-                  y1=${cy}
-                  x2=${p[1].toFixed(1)}
-                  y2=${p[2].toFixed(1)}
-                />
-              `
+              (p) => {
+                const isOn = latest === p[0];
+                const isUsed = !!S.agentStatus[p[0]];
+                const c = TONE_VAR[TONE[AG_META[p[0]][0]]];
+                const pathD = `M${cx} ${cy} L${p[1].toFixed(1)} ${p[2].toFixed(1)}`;
+                return html`
+                  <g key=${p[0]}>
+                    <line
+                      className=${`lk${isOn ? ' on' : isUsed ? ' used' : ''}`}
+                      style=${{ '--c': c }}
+                      x1=${cx}
+                      y1=${cy}
+                      x2=${p[1].toFixed(1)}
+                      y2=${p[2].toFixed(1)}
+                    />
+                    ${isOn || isUsed
+                      ? html`<circle r=${isOn ? 3 : 2} fill=${c} opacity=${isOn ? 0.95 : 0.45}>
+                          <animateMotion dur=${isOn ? '1.3s' : '3.4s'} repeatCount="indefinite" path=${pathD} />
+                        </circle>`
+                      : null}
+                  </g>
+                `;
+              }
             )}
             ${pts.map((p) => renderNode(p[0], +p[1].toFixed(1), +p[2].toFixed(1), 24))}
             ${renderNode('SOC Orchestrator', cx, cy, 32)}
@@ -457,6 +541,16 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase }) {
                 </ul>
               `
             : html`<${EmptyState} text="Nothing yet in this run." />`}
+        </${Panel}>
+      </div>
+
+      <div className="g">
+        <${Panel}
+          className="c12"
+          title="Autonomous LangGraph Choreography"
+          sub="Explore how the 23 agents anticipate exposure, spawn zero-day sub-agents, and verify policy before acting"
+        >
+          <${LangGraphWorkflowBoard} isLive=${false} liveData=${null} onInspectAgent=${(name) => AG_META[name] && setAgentSel(name)} />
         </${Panel}>
       </div>
 

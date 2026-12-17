@@ -160,6 +160,16 @@ export function FnKey() {
 }
 
 export function LiveBanner({ live, onSync, onOpenSettings, onOpenIngest }) {
+  if (!live.ok && !live.err && !live.data) {
+    return html`
+      <div className="livebar">
+        <div className="livebar-main">
+          <b>Connecting to live backend</b>
+          <span>Establishing SSE & telemetry link to <code>${live.url}</code>...</span>
+        </div>
+      </div>
+    `;
+  }
   if (!live.ok) {
     return html`
       <div className="livebar bad">

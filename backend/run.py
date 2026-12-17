@@ -31,9 +31,12 @@ def main():
     if os.environ.get('PORT'):
         cfg['port'] = int(os.environ['PORT'])
     hub = build_hub(cfg)
+    from soc.preventive import PreventiveSOC
+    hub.prevent = PreventiveSOC(hub)
     hub.start()
+    hub.prevent.start()
     srv = serve(hub)
-    print(f"SOC backend [{getattr(hub, 'engine', 'standard')}] on http://{cfg.get('bind', '127.0.0.1')}:{cfg['port']}  (model {'on' if hub.llm.enabled else 'off'}, "
+    print(f"SOC backend [{getattr(hub, 'engine', 'standard')}] on http://{cfg.get('bind', '127.0.0.1')}:{cfg['port']}  (demo: http://127.0.0.1:{cfg['port']}/demo)  (model {'on: ' + str(getattr(hub.llm, 'provider', 'llm')) + '/' + str(hub.llm.model) if hub.llm.enabled else 'off'}, "
           f"actions {'live' if cfg.get('execute') else 'dry-run'})", flush=True)
     try:
         srv.serve_forever()
@@ -41,6 +44,7 @@ def main():
         pass
     finally:
         hub.stop.set()
+        hub.prevent.shutdown()
 
 
 if __name__ == '__main__':

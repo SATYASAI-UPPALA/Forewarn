@@ -1,6 +1,7 @@
 # Core multi-agent graph orchestration & SQLite checkpointing
 langgraph>=1.0
 langgraph-checkpoint-sqlite>=3.0
+networkx>=3.0
 
 # LLM reasoning (Claude structured outputs)
 anthropic>=2.21

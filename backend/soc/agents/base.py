@@ -90,6 +90,11 @@ class ShortLived:
 
     def __init__(self, hub, case_id=None, **ctx):
         self.hub, self.store, self.cfg, self.case_id, self.ctx = hub, hub.store, hub.cfg, case_id, ctx
+        self.run_id, self.depth = None, 1
+
+    def request_agent(self, cls, question, **ctx):
+        """Ask the hub for a child agent. The hub's Agent Factory enforces depth and per-case limits and may refuse."""
+        return self.hub.spawn(cls, self.case_id, _parent=self.run_id, _depth=self.depth + 1, _question=question, **ctx)
 
     def run(self):
         """Do the one job and return a dict with at least a 'summary'. Override."""

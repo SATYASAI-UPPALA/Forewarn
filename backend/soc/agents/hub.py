@@ -66,7 +66,7 @@ class LangGraphOrchestrator:
 
         self.q = queue.Queue()
         self.started, self.processed, self.current, self.stop = now, 0, None, threading.Event()
-        self.short_pool = ThreadPoolExecutor(max_workers=cfg.get('max_short_lived', 8) + 4, thread_name_prefix='short')
+        self.short_pool = ThreadPoolExecutor(max_workers=cfg.get('max_short_lived', 8) * 3 + 4, thread_name_prefix='short')
         self.tick_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='tick')
         self.slots = threading.Semaphore(cfg.get('max_short_lived', 8))
         self.active = {}
@@ -77,6 +77,7 @@ class LangGraphOrchestrator:
 
         # Thread bindings for LangGraph checkpointed resume
         self._thread_lock = threading.RLock()
+        self._runs_lock = threading.Lock()
         self._case_threads = {}     # case_id -> thread_id
         self._finding_threads = {}  # finding_id -> thread_id
         self._graph_runs = {}       # thread_id -> {'graph': ..., 'trace': [...], 'status': ...}
@@ -85,6 +86,20 @@ class LangGraphOrchestrator:
         self.reactive_graph = build_reactive_graph(self, self.checkpointer)
         self.finding_graph = build_finding_graph(self, self.checkpointer)
         self.proactive_graph = build_proactive_graph(self, self.checkpointer)
+        self._graph_topology = {
+            'reactive_graph': {
+                'nodes': list(self.reactive_graph.get_graph().nodes.keys()),
+                'edges': [[e.source, e.target, bool(e.conditional)] for e in self.reactive_graph.get_graph().edges],
+            },
+            'finding_graph': {
+                'nodes': list(self.finding_graph.get_graph().nodes.keys()),
+                'edges': [[e.source, e.target, bool(e.conditional)] for e in self.finding_graph.get_graph().edges],
+            },
+            'proactive_graph': {
+                'nodes': list(self.proactive_graph.get_graph().nodes.keys()),
+                'waves': PROACTIVE_WAVES,
+            },
+        }
 
     def start(self):
         self.store.x("UPDATE runs SET status='interrupted', ts_end=? WHERE status='running'", (time.time(),))
@@ -115,13 +130,27 @@ class LangGraphOrchestrator:
     def call(self, key, method, *args):
         return getattr(self.agents[key], method)(*args)
 
-    def spawn(self, cls, case_id=None, **ctx):
+    MAX_DEPTH, MAX_PER_CASE = 3, 8
+
+    def spawn(self, cls, case_id=None, _parent=None, _depth=1, _question='', **ctx):
+        """Agent Factory: every agent is created here, by the hub, with its parent recorded,
+        so agents that request agents still form one tree and one place enforces every limit."""
+        if _depth > self.MAX_DEPTH:
+            self.store.event('WARN', self.name, 'agent.refused', f'{cls.name} refused: depth {_depth} is over the limit of {self.MAX_DEPTH}', case_id)
+            return {'summary': 'Refused: depth limit', 'skipped': True}
+        if case_id and (self.store.one('SELECT COUNT(*) n FROM runs WHERE case_id=?', (case_id,)) or {'n': 0})['n'] >= self.MAX_PER_CASE * 3:
+            self.store.event('WARN', self.name, 'agent.refused', f'{cls.name} refused: case {case_id} reached its agent budget', case_id)
+            return {'summary': 'Refused: case budget', 'skipped': True}
         if not self.slots.acquire(timeout=30):
             self.store.event('WARN', self.name, 'agent.cap_reached', f'{cls.name} not created: the limit on short-lived agents is reached', case_id)
             return {'summary': 'Not run: agent limit reached', 'skipped': True}
         agent, rid, t0 = cls(self, case_id, **ctx), self.store.new_id('RUN'), time.time()
-        self.store.insert('runs', dict(id=rid, ts_start=t0, ts_end=None, agent=cls.name, case_id=case_id, status='running', summary=''))
-        self.active[rid] = dict(id=rid, agent=cls.name, case_id=case_id, started=t0)
+        agent.run_id, agent.depth = rid, _depth
+        self.store.insert('runs', dict(id=rid, ts_start=t0, ts_end=None, agent=cls.name, case_id=case_id, status='running', summary='',
+                                       parent_id=_parent, depth=_depth, question=str(_question)[:300]))
+        self.active[rid] = dict(id=rid, agent=cls.name, case_id=case_id, started=t0, parent_id=_parent, depth=_depth)
+        if _parent:
+            self.store.event('INFO', self.name, 'agent.spawned', f'{cls.name} created for {_parent} (depth {_depth}): {_question}'[:400], case_id)
         status, res = 'done', {}
         try:
             res = self.short_pool.submit(agent.run).result(timeout=agent.ttl) or {}
@@ -134,6 +163,7 @@ class LangGraphOrchestrator:
             self.active.pop(rid, None)
         self.store.update('runs', rid, ts_end=time.time(), status=status, summary=res.get('summary', ''), agent=agent.name)
         self.store.event('INFO' if status == 'done' else 'WARN', agent.name, 'agent.' + status.replace('-', '_'), res.get('summary', ''), case_id)
+        res['run_id'] = rid
         return res
 
     def change_windows(self):
@@ -249,18 +279,22 @@ class LangGraphOrchestrator:
                     self.agents[k].status = 'working'
                 self.tick_pool.submit(self.run_proactive_cycle, due)
 
+    def _record_graph_run(self, tid, entry):
+        with self._runs_lock:
+            self._graph_runs[tid] = entry
+
     def run_proactive_cycle(self, agent_keys=None):
         """Run a coordinated LangGraph proactive/learning wave over selected or all 12 long-lived agents."""
         cid = f"proactive:{int(time.time() * 1000)}"
         cfg = {'configurable': {'thread_id': cid}}
         with self._thread_lock:
             res = self.proactive_graph.invoke({'cycle_id': cid, 'agent_keys': list(agent_keys or [])}, config=cfg)
-            self._graph_runs[cid] = {
-                'graph': 'proactive_graph',
-                'thread_id': cid,
-                'status': 'completed',
-                'trace': res.get('trace', []),
-            }
+        self._record_graph_run(cid, {
+            'graph': 'proactive_graph',
+            'thread_id': cid,
+            'status': 'completed',
+            'trace': res.get('trace', []),
+        })
         return res
 
     # ------------------------------------------------------------ graph runners
@@ -272,14 +306,14 @@ class LangGraphOrchestrator:
         tid = f'alert:{aid}'
         with self._thread_lock:
             res = self.reactive_graph.invoke({'alert_id': aid, 'thread_id': tid}, config={'configurable': {'thread_id': tid}})
-            interrupted = '__interrupt__' in res
-            self._graph_runs[tid] = {
-                'graph': 'reactive_graph',
-                'thread_id': tid,
-                'case_id': res.get('case_id'),
-                'status': 'interrupted' if interrupted else 'completed',
-                'trace': res.get('trace', []),
-            }
+        interrupted = '__interrupt__' in res
+        self._record_graph_run(tid, {
+            'graph': 'reactive_graph',
+            'thread_id': tid,
+            'case_id': res.get('case_id'),
+            'status': 'interrupted' if interrupted else 'completed',
+            'trace': res.get('trace', []),
+        })
 
     def _run_finding_graph(self, fid):
         tid = f'finding:{fid}'
@@ -287,21 +321,22 @@ class LangGraphOrchestrator:
             self._finding_threads[fid] = tid
             self.store.mem_set('_lg_threads', f'finding:{fid}', tid)
             res = self.finding_graph.invoke({'finding_id': fid, 'thread_id': tid}, config={'configurable': {'thread_id': tid}})
-            interrupted = '__interrupt__' in res
-            self._graph_runs[tid] = {
-                'graph': 'finding_graph',
-                'thread_id': tid,
-                'status': 'interrupted' if interrupted else 'completed',
-                'trace': res.get('trace', []),
-            }
+        interrupted = '__interrupt__' in res
+        self._record_graph_run(tid, {
+            'graph': 'finding_graph',
+            'thread_id': tid,
+            'status': 'interrupted' if interrupted else 'completed',
+            'trace': res.get('trace', []),
+        })
 
-    def request_action(self, action, target, reason, case_id, confidence):
+    def request_action(self, action, target, reason, case_id, confidence, parent=None):
         decision, why = self.policy.decide(action, target, confidence)
         self.store.event('INFO' if decision == 'allow' else 'NOTICE', 'Policy engine', 'policy.' + decision, f'{action} on {target}: {why}', case_id)
         if decision == 'allow':
-            r = self.spawn(S.ContainmentAgent, case_id, action=action, target=target, allowed_by='policy')
+            d = 2 if parent else 1
+            r = self.spawn(S.ContainmentAgent, case_id, _parent=parent, _depth=d, _question=f'{action} on {target}' if parent else '', action=action, target=target, allowed_by='policy')
             if r.get('action_id'):
-                self.spawn(S.VerificationAgent, case_id, action_id=r['action_id'])
+                self.spawn(S.VerificationAgent, case_id, _parent=r.get('run_id'), _depth=d + 1, _question=f'Did {action} on {target} work?', action_id=r['action_id'])
         elif decision == 'approval' and not self.store.one("SELECT id FROM approvals WHERE action=? AND target=? AND status='pending' AND case_id IS ?", (action, target, case_id)):
             self.store.insert(
                 'approvals',
@@ -337,14 +372,14 @@ class LangGraphOrchestrator:
                             Command(resume={'approval_id': apr_id, 'approved': p['status'] == 'approved', 'by': p['decided_by']}),
                             config={'configurable': {'thread_id': tid}},
                         )
-                        self._graph_runs[tid] = {
-                            'graph': 'reactive_graph',
-                            'thread_id': tid,
-                            'case_id': case_id,
-                            'status': 'interrupted' if '__interrupt__' in res else 'completed',
-                            'trace': res.get('trace', []),
-                        }
-                        return
+                self._record_graph_run(tid, {
+                    'graph': 'reactive_graph',
+                    'thread_id': tid,
+                    'case_id': case_id,
+                    'status': 'interrupted' if '__interrupt__' in res else 'completed',
+                    'trace': res.get('trace', []),
+                })
+                return
         # Patch approval from finding_graph?
         if p.get('action') == 'apply_patch' and ':' in (p.get('reason') or ''):
             fid = p['reason'].split(':', 1)[0].strip()
@@ -357,13 +392,29 @@ class LangGraphOrchestrator:
                             Command(resume={'approval_id': apr_id, 'approved': p['status'] == 'approved', 'by': p['decided_by']}),
                             config={'configurable': {'thread_id': ftid}},
                         )
-                        self._graph_runs[ftid] = {
-                            'graph': 'finding_graph',
-                            'thread_id': ftid,
-                            'status': 'interrupted' if '__interrupt__' in res else 'completed',
-                            'trace': res.get('trace', []),
-                        }
-                        return
+                self._record_graph_run(ftid, {
+                    'graph': 'finding_graph',
+                    'thread_id': ftid,
+                    'status': 'interrupted' if '__interrupt__' in res else 'completed',
+                    'trace': res.get('trace', []),
+                })
+                return
+        # CMDB Reconciliation HITL approval?
+        if p.get('action') == 'cmdb_reconcile':
+            if p['status'] == 'approved':
+                self.gateway.execute('cmdb_reconcile', p['target'], case_id or 'CMDB-SYNC', p['decided_by'])
+                inv = self.store.mem_get('discovery', 'inventory', [])
+                for item in inv:
+                    item['cmdb_synced'] = True
+                    item['drift'] = 'synced'
+                    item['shadow'] = False
+                self.store.mem_set('discovery', 'inventory', inv)
+                from ..discovery import run_discovery_cycle
+                run_discovery_cycle(self, queue_hitl=False)
+                self.store.event('INFO', 'CMDB Reconciliation Agent', 'cmdb.synced', f"Approved by {p['decided_by']}: {p['target']} committed to CMDB")
+            else:
+                self.store.event('WARN', 'CMDB Reconciliation Agent', 'cmdb.declined', f"Declined by {p['decided_by']}: {p['target']}")
+            return
         # Fallback for HardeningAgent scheduled approvals
         if p['status'] == 'approved':
             r = self.spawn(S.ContainmentAgent, case_id, action=p['action'], target=p['target'], allowed_by=p['decided_by'])
@@ -381,25 +432,12 @@ class LangGraphOrchestrator:
 
     # ------------------------------------------------------------ introspection
     def graph_info(self):
-        with self._thread_lock:
+        with self._runs_lock:
             runs = list(self._graph_runs.values())[-30:]
         return {
             'engine': 'langgraph',
             'checkpointer': 'SqliteSaver',
-            'graphs': {
-                'reactive_graph': {
-                    'nodes': list(self.reactive_graph.get_graph().nodes.keys()),
-                    'edges': [[e.source, e.target, bool(e.conditional)] for e in self.reactive_graph.get_graph().edges],
-                },
-                'finding_graph': {
-                    'nodes': list(self.finding_graph.get_graph().nodes.keys()),
-                    'edges': [[e.source, e.target, bool(e.conditional)] for e in self.finding_graph.get_graph().edges],
-                },
-                'proactive_graph': {
-                    'nodes': list(self.proactive_graph.get_graph().nodes.keys()),
-                    'waves': PROACTIVE_WAVES,
-                },
-            },
+            'graphs': self._graph_topology,
             'recent_threads': runs,
         }
 

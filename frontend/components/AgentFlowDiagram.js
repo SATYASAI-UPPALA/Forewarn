@@ -1,4 +1,4 @@
-import { html } from '../lib/html.js';
+import { html, useState } from '../lib/html.js';
 import { Icon } from '../lib/icons.js';
 import { FLOW_LANES, LIVE_NAME } from '../data/demoData.js';
 import { lt } from '../lib/format.js';
@@ -97,9 +97,39 @@ function FlowCurves({ ys, into, flags }) {
   `;
 }
 
+const FLOW_LENSES = [
+  {
+    id: 'all',
+    label: 'All 5 Lanes',
+    summary: 'Full continuous cycle: sensors & predictions feed Correlation Hub -> Policy Engine -> KB memory.',
+    lanes: null,
+  },
+  {
+    id: 'prevent',
+    label: 'Preemptive Prevention',
+    summary: 'Anticipates CISA KEV + open attack paths before an exploit exists and cuts choke points preemptively.',
+    lanes: new Set(['Vulnerability and Exposure Agent', 'Threat Intelligence Agent']),
+  },
+  {
+    id: 'detect',
+    label: 'Deception & Drift',
+    summary: 'Catches zero-day lateral movement via baseline anomalies and canary decoys with near-zero false positives.',
+    lanes: new Set(['Identity and Behaviour Agent', 'Deception sensor']),
+  },
+  {
+    id: 'mtd',
+    label: 'Moving Target & Harden',
+    summary: 'Rotates credentials, rebuilds ephemeral workloads, and enforces Knowledge Base lessons across all lanes.',
+    lanes: new Set(['Remediation Agent']),
+  },
+];
+
 export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
+  const [lensId, setLensId] = useState('all');
+  const lens = FLOW_LENSES.find((x) => x.id === lensId) || FLOW_LENSES[0];
   const lanes = FLOW_LANES;
   const on = lanes.map((l) => model.st(l[5]));
+  const focused = lanes.map((l) => !lens.lanes || lens.lanes.has(l[5]));
   const corr = model.st('Risk and Correlation Agent');
   const pol = model.pol;
   const [resolved, early, cases] = model.outs;
@@ -119,6 +149,24 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
 
   return html`
     <div className="flowwrap">
+      <div className="af-lensbar">
+        <div className="af-lenses" role="group" aria-label="Spotlight proactive workflow path">
+          ${FLOW_LENSES.map(
+            (l) => html`
+              <button
+                key=${l.id}
+                className=${`af-lens-btn ${lens.id === l.id ? 'on' : ''}`}
+                aria-pressed=${lens.id === l.id}
+                onClick=${() => setLensId(l.id)}
+              >
+                ${l.label}
+              </button>
+            `
+          )}
+        </div>
+        <span className="af-lens-note"><${Icon} name="sparkles" /> ${lens.summary}</span>
+      </div>
+
       <div
         className="af"
         role="group"
@@ -145,10 +193,12 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
           <div className="af-lanes">
             ${lanes.map((l, i) => {
               const st = on[i];
+              const isFocus = focused[i];
               const agentName = l[5];
               const isSel = selectedAgent === agentName;
+              const isVirtualOn = st || (lens.id !== 'all' && isFocus);
               return html`
-                <div key=${agentName} className=${`af-lane tone-${l[1]} ${st ? 'on' : ''}`}>
+                <div key=${agentName} className=${`af-lane tone-${l[1]} ${isVirtualOn ? 'on' : ''} ${!isFocus ? 'dim' : ''}`}>
                   <div className="af-cap">
                     <span className="af-badge"><${Icon} name=${l[2]} /></span>
                     <b>${l[0]}</b>
@@ -181,7 +231,7 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
             })}
           </div>
 
-          <${FlowCurves} ys=${[10, 30, 50, 70, 90]} into=${true} flags=${lanes.map((l, i) => (on[i] ? l[1] : ''))} />
+          <${FlowCurves} ys=${[10, 30, 50, 70, 90]} into=${true} flags=${lanes.map((l, i) => ((on[i] || (lens.id !== 'all' && focused[i])) && focused[i] ? l[1] : ''))} />
 
           <div
             className=${`af-hub ${corr ? 'on' : ''} ${selectedAgent === 'Risk and Correlation Agent' ? 'sel' : ''}`}
