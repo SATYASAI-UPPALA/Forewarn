@@ -23,6 +23,17 @@ const METHOD_LABEL = {
   correlation: 'Correlation',
 };
 
+// Group a domain's assets by what they are, so a long list reads as a few named groups.
+function groupAssets(assets) {
+  const groups = new Map();
+  for (const a of assets) {
+    const title = a.category || a.kind || 'Other';
+    if (!groups.has(title)) groups.set(title, { title, desc: a.category_desc || '', items: [] });
+    groups.get(title).items.push(a);
+  }
+  return [...groups.values()].sort((x, y) => y.items.length - x.items.length || x.title.localeCompare(y.title));
+}
+
 function UnifiedAssetGraph({ assets, edges, selectedId, onSelect }) {
   const nodes = (assets || []).slice(0, 15);
   if (!nodes.length) {
@@ -235,6 +246,7 @@ export function AssetDiscoveryView({
               const active = domainFilter === d.id;
               const isHover = hoveredDomain === d.id;
               const domAssets = (data.assets || []).filter((a) => a.domain === d.id);
+              const domGroups = isHover ? groupAssets(domAssets) : [];
               const alignRight = idx % 4 >= 2;
               return html`
                 <div
@@ -267,40 +279,57 @@ export function AssetDiscoveryView({
                           <div className="dom-pop-head">
                             <div>
                               <b className=${`tone-${tone}`}>${d.label}</b>
-                              <small>${domAssets.length} discovered asset(s)</small>
+                              <small>${d.desc}</small>
                             </div>
                             <span className=${`pill tone-${tone}`}>${d.count} total</span>
                           </div>
-                          <div className="dom-pop-cats">
-                            ${(data.domains || []).map(
-                              (cat) => html`
-                                <span key=${cat.id} className=${`dom-cat-chip ${cat.id === d.id ? 'cur' : ''}`}>
-                                  ${cat.label} <b className="num">${cat.count}</b>
-                                </span>
-                              `
-                            )}
-                          </div>
-                          ${domAssets.length
+                          ${domGroups.length > 1
                             ? html`
-                                <ul className="dom-pop-list">
-                                  ${domAssets.map(
-                                    (a) => html`
-                                      <li key=${a.id}>
-                                        <div className="dom-pop-name">
-                                          <b>${a.name}</b>
-                                          <small>${a.kind}${a.source ? ` · ${a.source}` : ''}</small>
-                                        </div>
-                                        <span className=${`tag ${a.criticality === 'Critical' ? 'tone-red' : a.criticality === 'High' ? 'tone-orange' : ''}`}>
-                                          ${a.privilege_tier ? (a.privilege_tier === 'privileged' ? 'Privileged' : 'Non-Priv') : a.criticality}
-                                        </span>
-                                      </li>
+                                <div className="dom-pop-cats">
+                                  ${domGroups.map(
+                                    (g) => html`
+                                      <span key=${g.title} className="dom-cat-chip">
+                                        ${g.title} <b className="num">${g.items.length}</b>
+                                      </span>
                                     `
                                   )}
-                                </ul>
+                                </div>
+                              `
+                            : null}
+                          ${domAssets.length
+                            ? html`
+                                <div className="dom-pop-groups">
+                                  ${domGroups.map(
+                                    (g) => html`
+                                      <section key=${g.title} className="dom-pop-group">
+                                        <h4>${g.title} <span className="num">${g.items.length}</span></h4>
+                                        ${g.desc ? html`<p>${g.desc}</p>` : null}
+                                        <ul className="dom-pop-list">
+                                          ${g.items.map(
+                                            (a) => html`
+                                              <li key=${a.id}>
+                                                <div className="dom-pop-name">
+                                                  <b title=${a.match_key || a.name}>${a.name}</b>
+                                                  <small>${a.category ? a.source || a.kind_label : `${a.kind}${a.source ? ` · ${a.source}` : ''}`}</small>
+                                                </div>
+                                                <span
+                                                  className=${`tag ${a.criticality === 'Critical' ? 'tone-red' : a.criticality === 'High' ? 'tone-orange' : ''}`}
+                                                  title="Business criticality: how much damage losing or misusing this would cause"
+                                                >
+                                                  ${a.criticality}
+                                                </span>
+                                              </li>
+                                            `
+                                          )}
+                                        </ul>
+                                      </section>
+                                    `
+                                  )}
+                                </div>
                               `
                             : html`<div className="dom-pop-empty">No live assets discovered in ${d.label} yet.</div>`}
                           <div className="dom-pop-foot">
-                            Click card to filter the Unified Asset Graph & full table below.
+                            The tag on each row is its business criticality. Click the card to filter the graph and table below.
                           </div>
                         </div>
                       `
@@ -604,7 +633,7 @@ export function AssetDiscoveryView({
                           >
                             <td>
                               <b>${a.name}</b>
-                              <small>${a.kind} · ${a.source}</small>
+                              <small title=${a.kind}>${a.kind_label || a.kind} · ${a.source}</small>
                             </td>
                             <td>
                               <span className="tag">

@@ -66,6 +66,19 @@ AWS: `pip install boto3` and provide read-only credentials through the normal ch
 Azure: `pip install azure-identity`, then set `azure.enabled` and `azure.subscription_id` in `config.json`.
 The Asset and Telemetry Agent then pulls GuardDuty findings and Defender for Cloud alerts every minute.
 
+### Live network traffic
+
+The Network defence page reads `GET /api/network`. Flows reach it in two ways:
+
+- **Azure VNet flow logs.** Create a flow log for each virtual network in Network Watcher and give the service principal the
+  "Storage Blob Data Reader" role on the flow-log storage account. The backend finds the storage account from the first enabled
+  flow log, or uses `network.flow_log_storage_account` in `config.json` (or `SOC_FLOWLOG_STORAGE`). Azure writes flow logs about
+  once a minute and the backend polls every `network.poll_seconds`, so the page runs one to two minutes behind.
+- **Pushed flows.** `POST /api/flows` with a list of `{ "ts", "src", "dst", "port", "bytes", "denied" }` (only `src` and `dst` are required).
+
+`soc/netflow.py` raises port sweeps, probes of admin ports, admin services reached from the internet, new lateral paths, beaconing
+and egress spikes. Each one is also ingested as a `network` alert (turn off with `network.raise_alerts: false`).
+
 ### Make actions live
 
 Register a handler per action in `Gateway.handlers` (`soc/policy.py`) and set `"execute": true`.

@@ -34,6 +34,7 @@ import { InvestigationView } from './views/InvestigationView.js';
 import { AttackPathsView } from './views/AttackPathsView.js';
 import { AssetDiscoveryView } from './views/AssetDiscoveryView.js';
 import { PatchingView } from './views/PatchingView.js';
+import { NetworkView } from './views/NetworkView.js';
 import { AgentsView } from './views/AgentsView.js';
 import { ApprovalsView } from './views/ApprovalsView.js';
 import { LogsView } from './views/LogsView.js';
@@ -49,6 +50,7 @@ const VIEW_TITLES = {
   patching: ['Patching', 'How every finding gets fixed, tested, approved and verified'],
   discovery: ['AI Asset Discovery', 'Continuous hybrid visibility across IT, Cloud, External, Identities, OT/IoT, AI & Data'],
   paths: ['Live Security Knowledge Graph & Attack Paths', 'Real-time Azure asset graph, MITRE ATT&CK patterns, choke points and crown-jewel chains'],
+  network: ['Network defence', 'Flows, anomalies and enforcement from the internet edge to critical assets'],
   agents: ['Agents', 'Hub-and-spoke orchestrator, 12 long-lived agents, and 10 specialist types'],
   approvals: ['Approvals', 'Agents propose, policy decides, people approve'],
   logs: ['Logs', 'Every agent, policy and analyst action, newest first'],
@@ -187,6 +189,13 @@ export function App() {
       return 'dark';
     }
   });
+  const [navCollapsed, setNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('forewarn-nav-collapsed') === '1';
+    } catch (e) {
+      return false;
+    }
+  });
   const [tenant, setTenant] = useState(() => {
     try {
       const t = localStorage.getItem('forewarn-tenant');
@@ -236,6 +245,13 @@ export function App() {
       localStorage.setItem('forewarn-theme', theme);
     } catch (e) {}
   }, [theme]);
+
+  // Remember whether the side navigation is collapsed
+  useEffect(() => {
+    try {
+      localStorage.setItem('forewarn-nav-collapsed', navCollapsed ? '1' : '0');
+    } catch (e) {}
+  }, [navCollapsed]);
 
   // Hash navigation sync
   useEffect(() => {
@@ -842,6 +858,8 @@ export function App() {
           demoState=${demoState}
           onDecideApproval=${handleDecideApproval}
         />`;
+      case 'network':
+        return html`<${NetworkView} tenant=${tenant} isLive=${isLive} client=${client} onToast=${toast} />`;
       case 'agents':
         return html`<${AgentsView}
           isLive=${isLive}
@@ -905,12 +923,25 @@ export function App() {
   };
 
   return html`
-    <div id="app" className="app" style=${{ '--fx': fnInfo[1] }}>
+    <div id="app" className=${`app${navCollapsed ? ' side-collapsed' : ''}`} style=${{ '--fx': fnInfo[1] }}>
       <aside className="side">
-        <a className="brand" href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }} aria-label="Back to the Forewarn site">
-          <${BrandMark} />
-          Forewarn
-        </a>
+        <div className="side-head">
+          <a className="brand" href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }} aria-label="Back to the Forewarn site">
+            <${BrandMark} />
+            <span className="brand-name">Forewarn</span>
+          </a>
+          <button
+            type="button"
+            className="side-toggle"
+            aria-controls="nav"
+            aria-expanded=${!navCollapsed}
+            aria-label=${navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+            title=${navCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+            onClick=${() => setNavCollapsed((c) => !c)}
+          >
+            <${Icon} name=${navCollapsed ? 'sideExpand' : 'sideCollapse'} />
+          </button>
+        </div>
         <nav id="nav" aria-label="Console">
           ${NAV.map((item) =>
             item.group
@@ -921,6 +952,7 @@ export function App() {
                     className="nav"
                     style=${{ '--fx': FN[VIEW_FN[item.id]][1] }}
                     aria-current=${view === item.id ? 'page' : undefined}
+                    title=${navCollapsed ? item.label : undefined}
                     onClick=${() => {
                       setDrawer(null);
                       setView(item.id);

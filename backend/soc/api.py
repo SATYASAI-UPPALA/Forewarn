@@ -234,6 +234,9 @@ def make_handler(hub):
                     if not snap:
                         snap = run_discovery_cycle(hub, queue_hitl=False)
                     return self.send(200, snap)
+                if p == '/api/network':
+                    mon = getattr(hub, 'netmon', None)
+                    return self.send(200, mon.state()) if mon else self.send(503, {'error': 'Network monitor is not running'})
                 if p == '/api/knowledge-graph':
                     kg = store.mem_get('knowledge_graph', 'graph')
                     if not kg:
@@ -274,6 +277,15 @@ def make_handler(hub):
                             deduped += 1
                         accepted.append(aid)
                     return self.send(202, {'accepted': accepted, 'normalized_count': len(accepted), 'deduplicated': deduped, 'formats': fmts})
+                if p == '/api/flows':
+                    mon = getattr(hub, 'netmon', None)
+                    if not mon:
+                        return self.send(503, {'error': 'Network monitor is not running'})
+                    flows = body if isinstance(body, list) else body.get('flows', [body]) if isinstance(body, dict) else []
+                    if len(flows) > 5000:
+                        return self.send(413, {'error': 'At most 5000 flows per request'})
+                    mon.push_last = time.time()
+                    return self.send(202, {'accepted': mon.observe_many(flows)})
                 if p == '/api/telemetry':
                     evs = body if isinstance(body, list) else body.get('events', [body])
                     out = [hub.prevent.kg.observe(e) for e in evs[:500] if getattr(hub, 'prevent', None) and isinstance(e, dict) and e.get('actor')]

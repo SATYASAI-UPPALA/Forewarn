@@ -4,6 +4,8 @@ Covers 8 hybrid asset domains, 5 discovery methods, unified dependency graph con
 shadow/orphan/drift detection, HITL CMDB reconciliation through Policy/Approvals, and
 compliance posture mapping (NIST CSF, ISO 27001, CIS Controls 1 & 2).
 """
+import json
+import re
 import time
 
 
@@ -25,6 +27,79 @@ DISCOVERY_METHODS = [
     ('outside_in', 'Outside-in', 'External IP/DNS scanning & certificate transparency logs'),
     ('correlation', 'Correlation', 'Deduplicated fusion across CMDB, Cloud, IAM, EDR & vulns'),
 ]
+
+
+# Plain-language names for Azure resource types: (type fragment, one item, group title, what the group is).
+# Order matters: the first fragment found in the resource type wins.
+AZURE_KINDS = [
+    ('compute/virtualmachines/extensions', 'Monitoring agent', 'Monitoring agents', 'Software installed on a virtual machine that sends its logs and health data'),
+    ('compute/virtualmachines', 'Virtual machine', 'Virtual machines', 'Servers and workstations running in Azure'),
+    ('compute/disks', 'Disk', 'Disks', 'Storage drives attached to virtual machines'),
+    ('compute/snapshots', 'Disk snapshot', 'Disk snapshots', 'Point-in-time backup copies of a disk'),
+    ('network/networkinterfaces', 'Network interface', 'Network interfaces', 'The network cards that connect virtual machines to a network'),
+    ('network/networksecuritygroups', 'Firewall rule set', 'Firewall rule sets', 'Network security groups: the rules that allow or block traffic to machines'),
+    ('network/virtualnetworks', 'Virtual network', 'Virtual networks', 'Private networks that the machines sit inside'),
+    ('network/publicipaddresses', 'Public IP address', 'Public IP addresses', 'Addresses that can be reached from the internet'),
+    ('network/networkwatchers', 'Network monitor', 'Network monitoring', 'Azure service that watches network traffic and health'),
+    ('storage/storageaccounts', 'Storage account', 'Storage accounts', 'Cloud storage for files and data'),
+    ('cognitiveservices/accounts/projects', 'AI project', 'AI projects', 'Workspaces inside an Azure AI service'),
+    ('cognitiveservices/accounts', 'AI service', 'AI services', 'Azure AI endpoints that serve models'),
+    ('operationalinsights/workspaces', 'Log workspace', 'Log workspaces', 'Where logs are collected and searched'),
+    ('operationsmanagement/solutions', 'Monitoring solution', 'Monitoring solutions', 'Add-ons installed on a log workspace'),
+    ('insights/components', 'Application monitor', 'Application monitoring', 'Application Insights instances that track an app'),
+    ('insights/datacollectionrules', 'Log collection rule', 'Log collection rules', 'Rules that decide which logs are collected from machines'),
+    ('insights/actiongroups', 'Alert notification group', 'Alert notification groups', 'Who is notified when an alert fires'),
+    ('devtestlab/schedules', 'Auto-shutdown schedule', 'Auto-shutdown schedules', 'Timers that switch virtual machines off automatically'),
+]
+
+_GUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.I)
+
+
+def _azure_kind(rtype):
+    for frag, one, many, desc in AZURE_KINDS:
+        if frag in rtype:
+            return one, many, desc
+    return 'Cloud resource', 'Other cloud resources', 'Azure resources of a type this console has no plain name for yet'
+
+
+def _identity_group(tier, ptype):
+    """Plain-language group for an identity: (one item, group title, what the group is)."""
+    priv = tier == 'privileged'
+    who = 'user' if ptype == 'User' else 'group' if ptype == 'Group' else 'app or service'
+    many = {'user': 'users', 'group': 'groups', 'app or service': 'apps and services'}[who]
+    if who == 'user':
+        desc = 'People who can change or administer resources' if priv else 'People with read-only or limited access'
+    elif who == 'group':
+        desc = 'Groups whose members can change or administer resources' if priv else 'Groups with read-only or limited access'
+    else:
+        desc = 'Non-human identities that can change or administer resources' if priv else 'Non-human identities with read-only or limited access'
+    return f"{'Privileged' if priv else 'Standard'} {who}", f"{'Privileged' if priv else 'Standard'} {many}", desc
+
+
+def _classify_observed(name, kinds, rules, subs):
+    """Say what an entity seen only in logs is. Returns the fields that differ from the default record.
+
+    kinds: the entity roles it had in alerts (host, user, resource, account). rules: the alert rules it appeared in.
+    """
+    is_guid = bool(_GUID.match(name))
+    if name in subs:
+        return dict(name=f"{subs[name]} (subscription)", domain='cloud_saas', kind_label='Azure subscription', category='Subscriptions',
+                    category_desc='The Azure account that holds all the resources listed here', shadow=False, owner='Cloud platform')
+    if 'resource' in kinds and is_guid and any('roleassignments' in r for r in rules):
+        return dict(name=f"Role assignment {name[:8]}...", domain='identities', kind_label='Permission grant', category='Permission grants',
+                    category_desc='Records of someone being given access (an Azure role assignment). The ID names the grant itself, not a person or a machine',
+                    shadow=False, owner='Access governance')
+    if 'user' in kinds or (not kinds and '@' in name):
+        return dict(name=f"App or service {name[:8]}..." if is_guid else name, domain='identities',
+                    kind_label='App or service seen in logs' if is_guid else 'User account seen in logs', category='Accounts seen in activity logs',
+                    category_desc='Accounts that performed actions in Azure, taken from activity logs and not yet matched to a known identity', shadow=False)
+    if 'account' in kinds:
+        return dict(domain='cloud_saas', kind_label='Cloud account', category='Cloud accounts', category_desc='Cloud accounts named in alerts')
+    if 'resource' in kinds or (not kinds and is_guid):
+        return dict(domain='cloud_saas', kind_label='Resource seen in logs', category='Resources seen in logs',
+                    category_desc='Things named in alerts that the cloud inventory has not confirmed yet')
+    return dict(domain='it_infra', kind_label='Host seen in logs', category='Hosts seen in logs',
+                category_desc='Machines named in alerts that the cloud inventory has not confirmed yet')
 
 
 def _classify_azure_resource(res):
@@ -85,12 +160,16 @@ def _classify_azure_resource(res):
         else:
             inferred_owner = 'Unassigned · Shadow candidate'
 
+    kind_label, category, category_desc = _azure_kind(rtype)
     return {
         'id': f"az:{rtype.split('/')[-1]}:{name}",
         'name': name,
         'domain': domain,
         'method': method,
         'kind': res.get('type') or 'Azure Resource',
+        'kind_label': kind_label,
+        'category': category,
+        'category_desc': category_desc,
         'source': f"Azure ({res.get('location', 'global')})",
         'criticality': criticality,
         'owner': inferred_owner,
@@ -125,6 +204,9 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 'domain': 'identities',
                 'method': 'correlation',
                 'kind': 'Non-Privileged Service Principal',
+                'kind_label': 'This console\'s own read-only identity',
+                'category': 'Standard apps and services',
+                'category_desc': 'Non-human identities with read-only or limited access',
                 'source': f'Azure RBAC ({c.sub[:8]}...)',
                 'criticality': 'Medium',
                 'owner': 'SOC Control Plane',
@@ -177,6 +259,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 display = (uinfo.get('displayName') or uinfo.get('userPrincipalName')) if uinfo else f"{ptype} {pid[:8]}..."
                 is_sub = c.sub in scopes or 'subscription' in scopes
                 aid = f"az:rbac:{pid[:12]}"
+                kind_label, category, category_desc = _identity_group(tier, ptype)
                 items_by_id[aid] = {
                     'id': aid,
                     'name': display,
@@ -185,6 +268,9 @@ def run_discovery_cycle(hub, queue_hitl=True):
                     'domain': 'identities',
                     'method': 'agentless',
                     'kind': f"{'Privileged' if tier == 'privileged' else 'Non-Privileged'} Azure {ptype}",
+                    'kind_label': kind_label,
+                    'category': category,
+                    'category_desc': category_desc,
                     'source': f"Roles: {', '.join(roles[:3])} · Scope: {', '.join(scopes[:2])}",
                     'criticality': 'Critical' if (tier == 'privileged' and is_sub) else 'High' if tier == 'privileged' else 'Low',
                     'owner': (uinfo.get('department') if uinfo else None) or 'Entra ID Governance',
@@ -208,6 +294,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 tier = 'privileged' if droles else 'non_privileged'
                 roles = droles or ['Entra Member (No Sub RBAC)']
                 aid = f"az:user:{uid[:12]}"
+                kind_label, category, category_desc = _identity_group(tier, 'User')
                 items_by_id[aid] = {
                     'id': aid,
                     'name': u.get('displayName') or u.get('userPrincipalName') or f"User {uid[:8]}",
@@ -216,6 +303,9 @@ def run_discovery_cycle(hub, queue_hitl=True):
                     'domain': 'identities',
                     'method': 'agentless',
                     'kind': f"{'Privileged' if tier == 'privileged' else 'Non-Privileged'} Entra User",
+                    'kind_label': kind_label,
+                    'category': category,
+                    'category_desc': category_desc,
                     'source': f"Entra Directory ({u.get('department') or u.get('userType') or 'Member'})",
                     'criticality': 'High' if tier == 'privileged' else 'Low',
                     'owner': u.get('department') or 'Entra ID Directory',
@@ -244,6 +334,9 @@ def run_discovery_cycle(hub, queue_hitl=True):
             'domain': 'code_supply' if inv.get('product') else 'it_infra',
             'method': 'correlation',
             'kind': 'Inventory SBOM / Package',
+            'kind_label': 'Software package' if inv.get('product') else 'Inventory host',
+            'category': 'Software inventory',
+            'category_desc': 'Software and hosts entered in the inventory by hand or from config',
             'source': 'Software Inventory',
             'criticality': 'Critical' if inv.get('internet_facing') else 'High',
             'owner': 'Platform Engineering',
@@ -256,35 +349,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
             'cmdb_synced': True,
         }
 
-    # 3. Merge telemetry-observed hosts/users/sources + MCP / AI Runtime assets
-    existing_names = {a['name'].lower() for a in items_by_id.values()}
-    telemetry_assets = hub.agents['assets'].mem('assets', {}) or {}
-    for name, meta in telemetry_assets.items():
-        if str(name).lower() in existing_names:
-            continue
-        k = meta.get('kind', 'host')
-        dom = 'identities' if k == 'user' else 'cloud_saas' if k == 'account' else 'it_infra'
-        aid = f"tel:{k}:{name}"
-        if aid not in items_by_id:
-            items_by_id[aid] = {
-                'id': aid,
-                'name': str(name),
-                'domain': dom,
-                'method': 'passive',
-                'kind': f'Observed {k}',
-                'source': 'Telemetry Stream',
-                'criticality': 'Medium',
-                'owner': 'Pending CMDB Classification',
-                'sensitivity': 'Internal',
-                'exposure': 'Runtime Telemetry',
-                'shadow': True,
-                'orphan': False,
-                'drift': 'new_telemetry_entity',
-                'risk_score': 64,
-                'cmdb_synced': False,
-            }
-
-    # Also register the active LangGraph SOC orchestrator & MCP/AI plane as monitored AI Assets
+    # 3. Register the active LangGraph SOC orchestrator & MCP/AI plane as a monitored AI asset
     ai_hub_id = 'ai:langgraph:soc-orchestrator'
     items_by_id[ai_hub_id] = {
         'id': ai_hub_id,
@@ -292,6 +357,9 @@ def run_discovery_cycle(hub, queue_hitl=True):
         'domain': 'ai_assets',
         'method': 'agent_based',
         'kind': 'AI Agent Orchestrator',
+        'kind_label': 'AI agent platform',
+        'category': 'AI agent platforms',
+        'category_desc': 'Systems that run AI agents. This one is the console\'s own agent platform',
         'source': 'Forewarn Runtime',
         'criticality': 'Critical',
         'owner': 'SOC Engineering',
@@ -304,12 +372,55 @@ def run_discovery_cycle(hub, queue_hitl=True):
         'cmdb_synced': True,
     }
 
+    # 4. Merge entities seen only in logs (hosts, accounts, permission grants) that no inventory source confirmed.
+    # What each one is comes from the alerts it appeared in, not from the name alone.
+    seen_as, seen_rules = {}, {}
+    for al in store.q("SELECT rule, entities FROM alerts ORDER BY ts DESC LIMIT 5000"):
+        ent = al.get('entities') or {}
+        if isinstance(ent, str):
+            try:
+                ent = json.loads(ent)
+            except ValueError:
+                ent = {}
+        for k, v in (ent.items() if isinstance(ent, dict) else []):
+            if v and k in ('host', 'user', 'resource', 'account'):
+                seen_as.setdefault(str(v), set()).add(k)
+                seen_rules.setdefault(str(v), set()).add(str(al.get('rule') or '').lower())
+    subs = {c.sub: (c.detail or 'Azure').split(' (')[0] for c in hub.connectors if c.connected and getattr(c, 'sub', None)}
+    existing_names = {a['name'].lower() for a in items_by_id.values()}
+    telemetry_assets = hub.agents['assets'].mem('assets', {}) or {}
+    for name, meta in telemetry_assets.items():
+        name = str(name)
+        if name.lower() in existing_names:
+            continue
+        kinds = seen_as.get(name) or ({meta.get('kind')} & {'host', 'user', 'resource', 'account'})
+        aid = f"tel:{name}"
+        items_by_id[aid] = {
+            'id': aid,
+            'name': name,
+            'match_key': name,
+            'domain': 'it_infra',
+            'method': 'passive',
+            'kind': 'Observed in logs',
+            'source': 'Seen in logs only',
+            'criticality': 'Medium',
+            'owner': 'Pending CMDB Classification',
+            'sensitivity': 'Internal',
+            'exposure': 'Runtime Telemetry',
+            'shadow': True,
+            'orphan': False,
+            'drift': 'new_telemetry_entity',
+            'risk_score': 64,
+            'cmdb_synced': False,
+        }
+        items_by_id[aid].update(_classify_observed(name, kinds, seen_rules.get(name, set()), subs))
+
     # Correlate open findings / vulnerabilities onto matching assets
     open_findings = store.q("SELECT id, title, severity, entities FROM findings WHERE status!='resolved' LIMIT 200")
     for f in open_findings:
         ent = (f.get('entities') or '')
         for a in items_by_id.values():
-            if a['name'].lower() in str(ent).lower():
+            if (a.get('match_key') or a['name']).lower() in str(ent).lower():
                 a['risk_score'] = max(a['risk_score'], 92 if f['severity'] in ('critical', 'high') else 74)
                 a['exposure'] = f"{a['exposure']} · Finding {f['id']}"
 
@@ -372,7 +483,12 @@ def run_discovery_cycle(hub, queue_hitl=True):
         pending_cmdb = store.q("SELECT * FROM approvals WHERE action='cmdb_reconcile' AND status='pending' ORDER BY ts DESC LIMIT 10")
 
     # Sync discovered asset keys into AssetTelemetryAgent memory so Wave 1 reports real counts
-    hub.agents['assets'].assets.update({a['name']: {'kind': a['domain'], 'first': now, 'last': now} for a in assets_list})
+    # Entities that came from the logs are already in that memory under their own name and kind; leave them as they are.
+    for a in assets_list:
+        if a['method'] == 'passive':
+            continue
+        rec = hub.agents['assets'].assets.setdefault(a['name'], {'kind': a['domain'], 'first': now})
+        rec['last'] = now
     store.mem_set('Asset and Telemetry Agent', 'assets', hub.agents['assets'].assets)
 
     total = max(1, len(assets_list))

@@ -4,7 +4,7 @@ langgraph-checkpoint-sqlite>=3.0
 networkx>=3.0
 
 # LLM reasoning (Claude structured outputs)
-anthropic>=2.21
+anthropic[vertex]>=2.21
 
 # Cloud connectors (AWS GuardDuty/CloudTrail/EC2 & Azure Defender/Entra)
 boto3>=1.34

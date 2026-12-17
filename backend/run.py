@@ -35,6 +35,8 @@ def main():
     hub.prevent = PreventiveSOC(hub)
     hub.start()
     hub.prevent.start()
+    from soc.netflow import NetworkMonitor
+    hub.netmon = NetworkMonitor(hub).start()
     srv = serve(hub)
     print(f"SOC backend [{getattr(hub, 'engine', 'standard')}] on http://{cfg.get('bind', '127.0.0.1')}:{cfg['port']}  (demo: http://127.0.0.1:{cfg['port']}/demo)  (model {'on: ' + str(getattr(hub.llm, 'provider', 'llm')) + '/' + str(hub.llm.model) if hub.llm.enabled else 'off'}, "
           f"actions {'live' if cfg.get('execute') else 'dry-run'})", flush=True)
