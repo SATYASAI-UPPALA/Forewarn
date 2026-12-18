@@ -1,8 +1,9 @@
 """The twelve long-lived agents. Each keeps memory in the store and is driven by the orchestrator."""
 import json
+import threading
 import time
 import urllib.request
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from . import prompts as P
 from collections import Counter
@@ -304,25 +305,105 @@ class IdentityBehaviourAgent(LongLived):
     mode = 'proactive'
     interval = 120
 
+    FEED_VERSION = 2       # raise to rebuild every baseline from the records again (2: weekdays, machines, operations, activity log)
+
     def __init__(self, hub):
         super().__init__(hub)
+        self.lock = threading.RLock()          # alerts arrive on worker threads while tick() runs on the scheduler
         self.base = self.mem('baselines', {})
+        self.feed = self.mem('feed', {})       # version, since, seen ids, records learned per source
+        self.seen = set(self.feed.get('seen', []))
+        self.recent = deque(self.feed.get('recent', []), maxlen=400)          # latest records, for the console
+        self.flagged_log = deque(self.feed.get('departures', []), maxlen=200)  # departures found, newest last
+        self.found = {}                        # record id -> departures the feed found, for the alert about the same record
+        self.assessed = set()                  # record ids already judged through an alert
+        self.sources = {}                      # state of each live source, for the console
+
+    @staticmethod
+    def kind_of(name, actor_type=None):
+        """'person' or 'service'. Activity Log callers that are application ids, Microsoft's own services and
+        machine accounts are services; a sign-in name or DOMAIN\\user is a person."""
+        n = str(name or '')
+        low = n.lower()
+        if low.startswith('microsoft.') or low.endswith('@microsoft.com') or low in ('azure-control-plane',) or n.endswith('$'):
+            return 'service'
+        if '@' in n or '\\' in n:
+            return 'person'
+        return 'service' if actor_type in (None, 'service_acct') else 'person'
+
+    def _azure(self):
+        return next((c for c in getattr(self.hub, 'connectors', []) if c.name == 'Azure' and c.connected and hasattr(c, 'identity_events')), None)
+
+    def _departures(self, user, host, ip, country, ts, rule=None):
+        """What is new for this user and this machine, judged against what has been seen before. Call with the lock held."""
+        out, need = [], self.cfg.get('baseline_min_observations', 5)
+        u = self.base.get('user:' + str(user)) if user else None
+        if u and u['n'] >= need:
+            if country and country not in u['countries']:
+                out.append(f"First activity from {country} for {user} (usual: {', '.join(sorted(u['countries'])) or 'unknown'})")
+            if ip and ip not in u['ips'] and 1 <= len(u['ips']) <= 3:
+                out.append(f"New address {ip} for {user}, who normally uses {len(u['ips'])}")
+            hour = time.gmtime(ts).tm_hour
+            if u['n'] >= 2 * need and not u['hours'][hour]:
+                out.append(f"{user} has never been active at {hour:02d}:00 UTC")
+        h = self.base.get('host:' + str(host)) if host else None
+        if h and h['n'] >= need:
+            if rule and rule not in h['rules']:
+                out.append(f"First time \"{rule}\" has been seen on {host}")
+            if user and h.get('users') and user not in h['users']:
+                out.append(f"First activity by {user} on {host}")
+        return out
+
+    @staticmethod
+    def _bump(d, key, cap):
+        if key and (key in d or len(d) < cap):
+            d[key] = d.get(key, 0) + 1
+
+    def _learn(self, user, host, ip, country, ts, rule=None, source=None, actor_type=None):
+        if user:
+            u = self.base.setdefault('user:' + str(user), {'n': 0, 'countries': {}, 'ips': {}, 'hours': [0] * 24})
+            g = time.gmtime(ts)
+            u['n'] += 1
+            u['hours'][g.tm_hour] += 1
+            u.setdefault('days', [0] * 7)[g.tm_wday] += 1          # Monday is 0
+            u['first'] = min(u.get('first') or ts, ts)
+            u['last'] = max(u.get('last') or ts, ts)
+            if actor_type and not u.get('type'):
+                u['type'] = actor_type
+            if country:
+                u['countries'][country] = u['countries'].get(country, 0) + 1
+            self._bump(u['ips'], ip, 50)
+            if ip and country:
+                u.setdefault('ip_country', {})[ip] = country
+            self._bump(u.setdefault('hosts', {}), host, 50)
+            self._bump(u.setdefault('ops', {}), rule, 100)
+            self._bump(u.setdefault('sources', {}), source, 10)
+        if host:
+            h = self.base.setdefault('host:' + str(host), {'n': 0, 'rules': {}})
+            h['n'] += 1
+            if rule:
+                h['rules'][rule] = h['rules'].get(rule, 0) + 1
+            if user:
+                users = h.setdefault('users', {})
+                if user in users or len(users) < 200:
+                    users[user] = users.get(user, 0) + 1
 
     def deviations(self, alert):
         self.calls += 1
-        e, out, need = alert.get('entities') or {}, [], self.cfg.get('baseline_min_observations', 5)
-        u = self.base.get('user:' + str(e.get('user')))
-        if u and u['n'] >= need:
-            if e.get('country') and e['country'] not in u['countries']:
-                out.append(f"First activity from {e['country']} for {e['user']} (usual: {', '.join(sorted(u['countries'])) or 'unknown'})")
-            if e.get('ip') and e['ip'] not in u['ips'] and len(u['ips']) <= 3:
-                out.append(f"New address for {e['user']}, who normally uses {len(u['ips'])}")
-            hour = time.gmtime(alert['ts']).tm_hour
-            if u['n'] >= 2 * need and not u['hours'][hour]:
-                out.append(f"{e['user']} has never been active at {hour:02d}:00 UTC")
-        h = self.base.get('host:' + str(e.get('host')))
-        if h and h['n'] >= need and alert['rule'] not in h['rules']:
-            out.append(f"First time \"{alert['rule']}\" has fired on {e['host']}")
+        e = alert.get('entities') or {}
+        raw = alert.get('raw') if isinstance(alert.get('raw'), dict) else {}
+        rid = 'act:' + raw['azure_event_id'] if raw.get('azure_event_id') else raw.get('behaviour_record')
+        with self.lock:
+            if rid and rid in self.found:      # the feed has already learned this record; use what it saw before learning it
+                out = list(self.found[rid])
+            else:
+                out = self._departures(e.get('user'), e.get('host'), e.get('ip'), e.get('country'), alert['ts'], alert['rule'])
+                if out and alert.get('source') != self.name:
+                    self.flagged_log.append(dict(ts=alert['ts'], user=e.get('user') or e.get('host'), source=alert.get('source'), rule=alert.get('rule'),
+                                                 ip=e.get('ip'), host=e.get('host'), country=e.get('country'), items=list(out), alert=alert.get('id')))
+            if rid:
+                self.assessed.add(rid)
+            u, h = self.base.get('user:' + str(e.get('user'))), self.base.get('host:' + str(e.get('host')))
         try:
             from ..knowledge_graph import query_entity_context
             kg_ctx = query_entity_context(self.hub, e)
@@ -341,24 +422,171 @@ class IdentityBehaviourAgent(LongLived):
         return out
 
     def observe(self, alert):
+        # Records the live feed reads itself are learned there, once, at the time they happened. Learning them
+        # again from the alert about them would count them twice.
+        if alert.get('source') == self.name or (alert.get('source') == 'Azure Activity Log' and self._azure()):
+            return
         e = alert.get('entities') or {}
-        if e.get('user'):
-            u = self.base.setdefault('user:' + str(e['user']), {'n': 0, 'countries': {}, 'ips': {}, 'hours': [0] * 24})
-            u['n'] += 1
-            u['hours'][time.gmtime(alert['ts']).tm_hour] += 1
-            if e.get('country'):
-                u['countries'][e['country']] = u['countries'].get(e['country'], 0) + 1
-            if e.get('ip') and len(u['ips']) < 50:
-                u['ips'][e['ip']] = u['ips'].get(e['ip'], 0) + 1
-        if e.get('host'):
-            h = self.base.setdefault('host:' + str(e['host']), {'n': 0, 'rules': {}})
-            h['n'] += 1
-            h['rules'][alert['rule']] = h['rules'].get(alert['rule'], 0) + 1
+        with self.lock:
+            self._learn(e.get('user'), e.get('host'), e.get('ip'), e.get('country'), alert['ts'], alert['rule'], alert.get('source'))
+
+    def _pull(self, az):
+        """Read new identity records from Azure, judge each against the baseline, then learn it."""
+        prevent = getattr(self.hub, 'prevent', None)
+        if prevent is not None and not prevent.ready.get('baseline'):
+            return None                         # the knowledge graph is still loading; try again next tick
+        kg = getattr(prevent, 'kg', None)
+        first = self.feed.get('version') != self.FEED_VERSION
+        now = time.time()
+        in_graph = set()                        # records an earlier feed version already gave the knowledge graph
+        if first:
+            # Rebuild every baseline from the records themselves. The very first time, the baselines kept so far
+            # were counted at the hour an alert was pulled, not the hour things happened: keep those aside.
+            with self.lock:
+                if self.base and self.mem('baselines_before_live_feed') is None and not self.feed.get('version'):
+                    self.remember('baselines_before_live_feed', self.base)
+                in_graph = set(self.feed.get('seen', []))
+                self.base, self.seen, self.feed = {}, set(), {'counts': {}}
+                self.recent.clear()
+                self.flagged_log.clear()
+            since = now - 14 * 86400
+        else:
+            since = max(self.feed.get('since', now) - 3600, now - 14 * 86400)     # an hour of overlap: records can arrive late
+        events, self.sources = az.identity_events(since)
+        events = [e for e in events if e['id'] not in self.seen]
+        geo = az.geo([e['ip'] for e in events if e.get('ip') and not e.get('country')]) if events else {}
+        counts, flagged = self.feed.setdefault('counts', {}), 0
+        for e in events:
+            country = e.get('country') or geo.get(e.get('ip'))
+            with self.lock:
+                deps = [] if first else self._departures(e['user'], e.get('host'), e.get('ip'), country, e['ts'], e.get('rule'))
+                self._learn(e['user'], e.get('host'), e.get('ip'), country, e['ts'], e.get('rule'), e['source'], e.get('actor_type'))
+                self.seen.add(e['id'])
+                self.recent.append(dict(id=e['id'], ts=e['ts'], user=e['user'], source=e['source'], rule=e.get('rule'), ip=e.get('ip'),
+                                        country=country, host=e.get('host'), flagged=deps))
+            counts[e['source']] = counts.get(e['source'], 0) + 1
+            signals = []
+            if kg is not None and e['id'] not in in_graph:
+                try:
+                    target = 'az:' + e['target'] if e.get('target') and e.get('target_type') != 'app' else e.get('target')
+                    signals = kg.observe(dict(ts=e['ts'], actor=e['user'], actor_type=e.get('actor_type', 'user'), action=e.get('action', 'access'), target=target,
+                                              target_type=e.get('target_type'), ip=e.get('ip'), country=country), persist=not first, live=False)
+                    node = kg.g.nodes.get(e['user'])
+                    if node is not None and not node.get('env'):      # mark it as a real identity, apart from the demo estate
+                        if first:
+                            node.update(env='Live Azure', source=e['source'] + ' (Live)')
+                        else:
+                            kg.set_node(e['user'], env='Live Azure', source=e['source'] + ' (Live)')
+                except Exception:
+                    signals = []
+            if first:
+                continue
+            texts = deps + [s['text'] for s in signals if s.get('text')]
+            if not texts or e['id'] in self.assessed:
+                continue
+            flagged += 1
+            self.found[e['id']] = deps
+            self.store.event('NOTICE', self.name, 'behaviour.departure', f"{e['user']} ({e['source']}): " + '; '.join(texts))
+            alert_id = None
+            if len(deps) >= 2 or any(d.startswith('First activity from') for d in deps):     # one odd hour is a note; a new country or several changes at once is an alert
+                alert_id, _ = self.hub.ingest_tracked(dict(
+                    source=self.name, ts=e['ts'], rule='behaviour.departure', severity='medium', category='identity',
+                    title=f"Unusual activity for {e['user']}", description=f"{e['source']} record \"{e.get('rule')}\": " + '; '.join(deps),
+                    entities=dict(user=e['user'], host=e.get('host'), ip=e.get('ip'), country=country), raw={'id': e['id'], 'behaviour_record': e['id']}))
+            with self.lock:
+                if self.recent and self.recent[-1].get('id') == e['id']:
+                    self.recent[-1]['flagged'] = texts
+                self.flagged_log.append(dict(ts=e['ts'], user=e['user'], source=e['source'], rule=e.get('rule'), ip=e.get('ip'), host=e.get('host'),
+                                             country=country, items=texts, alert=alert_id))
+        if first and kg is not None and events:
+            kg.flush()
+        if len(self.found) > 2000:
+            self.found.clear()
+        if len(self.assessed) > 5000:
+            self.assessed.clear()
+        if events:
+            self.feed['since'] = max(self.feed.get('since', 0), events[-1]['ts'])
+        self.feed.setdefault('since', since)
+        self.feed['version'] = self.FEED_VERSION
+        order = {e['id']: e['ts'] for e in events}
+        self.feed['seen'] = (self.feed.get('seen', []) + sorted(order, key=order.get))[-8000:]
+        self.seen = set(self.feed['seen'])
+        with self.lock:
+            self.feed['recent'] = list(self.recent)
+            self.feed['departures'] = list(self.flagged_log)
+        self.remember('feed', self.feed)
+        return dict(new=len(events), flagged=flagged, first=first)
+
+    def state(self):
+        """Everything the Identity behaviour page shows: one profile per identity and machine, recent records, departures."""
+        need = int(self.cfg.get('baseline_min_observations', 5))
+        with self.lock:
+            base = json.loads(json.dumps(self.base))
+            recent = list(self.recent)[-200:]
+            flagged = list(self.flagged_log)[-80:]
+        top = lambda d, n: [dict(name=k, count=v) for k, v in sorted((d or {}).items(), key=lambda kv: -kv[1])[:n]]
+        dep_count = {}
+        for f in flagged:
+            dep_count[f.get('user')] = dep_count.get(f.get('user'), 0) + 1
+        identities, machines = [], []
+        for key, b in base.items():
+            if key.startswith('user:'):
+                name = key[5:]
+                ipc = b.get('ip_country') or {}
+                identities.append(dict(
+                    id=name, kind=self.kind_of(name, b.get('type')), observations=b['n'], ready=b['n'] >= need, hours_ready=b['n'] >= 2 * need,
+                    hours=b['hours'], days=b.get('days') or [0] * 7, first=b.get('first'), last=b.get('last'),
+                    addresses=[dict(ip=k, count=v, country=ipc.get(k)) for k, v in sorted(b['ips'].items(), key=lambda kv: -kv[1])],
+                    countries=top(b['countries'], 20), machines=top(b.get('hosts'), 12), operations=top(b.get('ops'), 8),
+                    sources=top(b.get('sources'), 5), departures=dep_count.get(name, 0)))
+            elif key.startswith('host:'):
+                machines.append(dict(id=key[5:], observations=b['n'], ready=b['n'] >= need, users=top(b.get('users'), 20), rules=top(b.get('rules'), 10)))
+        identities.sort(key=lambda i: (i['kind'] != 'person', -(i['last'] or 0)))
+        machines.sort(key=lambda m: -m['observations'])
+        return dict(
+            min_observations=need, connected=bool(self._azure()), sources=self.sources, records_learned=dict(self.feed.get('counts', {})),
+            since=self.feed.get('since'), last_tick=self.last_ts, status=self.last_action, error=self.error,
+            identities=identities, machines=machines, recent=list(reversed(recent)), departures=list(reversed(flagged)),
+            rules=[f'A country not seen before for that identity (needs {need} records)',
+                   f'An address not seen before, for identities that normally use 1 to 3 (needs {need} records)',
+                   f'An hour of day (UTC) the identity has never been active in (needs {2 * need} records)',
+                   f'A machine used by someone who has never used it before (needs {need} records on the machine)'])
 
     def tick(self):
-        self.remember('baselines', self.base)
-        ready = sum(b['n'] >= self.cfg.get('baseline_min_observations', 5) for b in self.base.values())
-        self.note(f'{len(self.base)} baselines, {ready} with enough history to judge against')
+        az, pulled, err = self._azure(), None, None
+        if az:
+            try:
+                pulled = self._pull(az)
+            except Exception as ex:
+                err = f'{type(ex).__name__}: {ex}'
+        with self.lock:
+            self.remember('baselines', self.base)
+            need = self.cfg.get('baseline_min_observations', 5)
+            users = sum(k.startswith('user:') for k in self.base)
+            ready = sum(b['n'] >= need for b in self.base.values())
+            total = len(self.base)
+        if not az:
+            self.note(f'{total} baselines, {ready} with enough history to judge against (from alerts only: no Azure account is connected)')
+        elif err:
+            self.note(f'{total} baselines, {ready} with enough history to judge against. Live Azure records could not be read: {err}'[:400])
+        elif pulled is None:
+            self.note(f'{total} baselines, {ready} with enough history to judge against. Waiting for the knowledge graph before reading Azure records')
+        else:
+            live = [n for n, s in self.sources.items() if s.get('ok')]
+            learned = sum(self.feed.get('counts', {}).values())
+            text = (f"{users} identit{'y' if users == 1 else 'ies'} and {total - users} machine{'' if total - users == 1 else 's'} baselined from {learned} "
+                    f"live Azure records ({', '.join(live) or 'no source readable'}); "
+                    f"{ready} with enough history to judge against")
+            if pulled['first']:
+                self.note(text + f". Rebuilt from the last 14 days ({pulled['new']} records)", 'behaviour.baseline_rebuilt')
+            else:
+                self.note(text + f"; {pulled['new']} new record(s) this cycle" + (f", {pulled['flagged']} outside baseline" if pulled['flagged'] else ''))
+
+    def info(self):
+        d = super().info()
+        d['sources'] = self.sources
+        d['records_learned'] = dict(self.feed.get('counts', {}))
+        return d
 
 
 class AttackPathAgent(LongLived):

@@ -35,6 +35,7 @@ import { AttackPathsView } from './views/AttackPathsView.js';
 import { AssetDiscoveryView } from './views/AssetDiscoveryView.js';
 import { PatchingView } from './views/PatchingView.js';
 import { NetworkView } from './views/NetworkView.js';
+import { BehaviourView } from './views/BehaviourView.js';
 import { AgentsView } from './views/AgentsView.js';
 import { ApprovalsView } from './views/ApprovalsView.js';
 import { LogsView } from './views/LogsView.js';
@@ -51,6 +52,7 @@ const VIEW_TITLES = {
   discovery: ['AI Asset Discovery', 'Continuous hybrid visibility across IT, Cloud, External, Identities, OT/IoT, AI & Data'],
   paths: ['Live Security Knowledge Graph & Attack Paths', 'Real-time Azure asset graph, MITRE ATT&CK patterns, choke points and crown-jewel chains'],
   network: ['Network defence', 'Flows, anomalies and enforcement from the internet edge to critical assets'],
+  behaviour: ['Identity behaviour', 'What each person and service normally does in your Azure tenant, and what falls outside it'],
   agents: ['Agents', 'Hub-and-spoke orchestrator, 12 long-lived agents, and 10 specialist types'],
   approvals: ['Approvals', 'Agents propose, policy decides, people approve'],
   logs: ['Logs', 'Every agent, policy and analyst action, newest first'],
@@ -860,6 +862,8 @@ export function App() {
         />`;
       case 'network':
         return html`<${NetworkView} tenant=${tenant} isLive=${isLive} client=${client} onToast=${toast} />`;
+      case 'behaviour':
+        return html`<${BehaviourView} client=${client} />`;
       case 'agents':
         return html`<${AgentsView}
           isLive=${isLive}

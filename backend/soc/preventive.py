@@ -718,7 +718,7 @@ class PreventiveSOC:
     def _seed_baseline(self):
         self.phase = 'learning'
         a = self.pred_agent
-        a.note('Learning 14 days of identity behaviour and network flows into the knowledge graph', 'baseline.learning')
+        a.note('Demo estate: loading 14 days of simulated identity behaviour and network flows into the knowledge graph', 'baseline.learning')
         now, hr = time.time(), time.gmtime().tm_hour
         n = nf = 0
         for user, r in USERS.items():
@@ -742,8 +742,9 @@ class PreventiveSOC:
         self.ready['baseline'] = True
         self.phase = 'watching'
         st = self.kg.stats()
-        a.note(f"Baselines ready: {st['mature_baselines']} identities ({n} events) and {len(FLOWS)} flow paths ({nf} flows)", 'baseline.ready')
-        self._feed(f"Behaviour baselines: {st['mature_baselines']} identities ({n} events, 14 days); network: {nf} flows on {len(FLOWS)} paths", 'learn')
+        a.note(f"Demo estate baselines ready (simulated): {len(USERS)} identities ({n} events) and {len(FLOWS)} flow paths ({nf} flows). "
+               f"Real tenant identities are baselined by the Identity and Behaviour Agent", 'baseline.ready')
+        self._feed(f"Demo estate behaviour baselines (simulated): {len(USERS)} identities ({n} events, 14 days); network: {nf} flows on {len(FLOWS)} paths", 'learn')
 
     def _routine_event(self, user, r, ts):
         verb, target = random.choice(r['acts'])

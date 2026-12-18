@@ -237,6 +237,9 @@ def make_handler(hub):
                 if p == '/api/network':
                     mon = getattr(hub, 'netmon', None)
                     return self.send(200, mon.state()) if mon else self.send(503, {'error': 'Network monitor is not running'})
+                if p == '/api/behaviour':
+                    beh = hub.agents.get('behaviour')
+                    return self.send(200, beh.state()) if beh and hasattr(beh, 'state') else self.send(503, {'error': 'Identity and Behaviour Agent is not running'})
                 if p == '/api/knowledge-graph':
                     kg = store.mem_get('knowledge_graph', 'graph')
                     if not kg:

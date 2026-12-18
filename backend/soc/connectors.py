@@ -7,15 +7,67 @@ AWS needs:   pip install boto3            and credentials from the normal chain 
 Azure needs: pip install azure-identity   and "azure": {"enabled": true, "subscription_id": "..."} in config.json.
 """
 import datetime
+import ipaddress
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from .normalizer import normalize_event
 
 SEV = lambda n: 'critical' if n >= 9 else 'high' if n >= 7 else 'medium' if n >= 4 else 'low'
+
+ARM_SCOPE = 'https://management.azure.com/.default'
+LOGS_SCOPE = 'https://api.loganalytics.io/.default'
+GRAPH_SCOPE = 'https://graph.microsoft.com/.default'
+# Windows logon types a person (or a remote session) produces; services, batch jobs and unlocks of the console are left out
+LOGON_TYPES = {2: 'interactive', 3: 'network', 7: 'unlock', 10: 'remote desktop', 11: 'cached'}
+
+
+def _iso_ts(s):
+    """'2026-12-17T15:30:07.1234567Z' -> epoch seconds, or None."""
+    try:
+        s = str(s).replace('Z', '+00:00')
+        if '.' in s:                       # Azure gives seven fractional digits; fromisoformat takes six
+            head, _, tail = s.partition('.')
+            frac = ''.join(ch for ch in tail if ch.isdigit())
+            s = head + '.' + frac[:6].ljust(6, '0') + tail[len(frac):]
+        return datetime.datetime.fromisoformat(s).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _clean_ip(v):
+    """A usable address, or None. Activity Log addresses can carry a port; logon records use '-' for none."""
+    v = str(v or '').strip()
+    if v.count(':') == 1:
+        v = v.split(':')[0]
+    try:
+        ip = ipaddress.ip_address(v)
+    except ValueError:
+        return None
+    return None if ip.is_loopback or ip.is_unspecified else str(ip)
+
+
+def _vm_name(resource_id):
+    parts = (resource_id or '').split('/')
+    low = [p.lower() for p in parts]
+    if 'virtualmachines' in low and len(parts) > low.index('virtualmachines') + 1:
+        return parts[low.index('virtualmachines') + 1]
+    return None
+
+
+def _verb(op):
+    """Control-plane operation -> the behaviour verb the knowledge graph understands."""
+    if 'roleassignments' in op or 'roledefinitions' in op:
+        return 'grant'
+    if any(k in op for k in ('listkeys', 'listaccountsas', 'listservicesas', 'secrets', '/read')):
+        return 'read'
+    if any(k in op for k in ('runcommand', 'extensions', '/delete', 'deallocate', 'poweroff')):
+        return 'exec'
+    return 'access'
 
 
 class Connector:
@@ -271,9 +323,7 @@ class AzureConnector(Connector):
 
         # 2. Azure Activity Logs (control-plane changes: RBAC writes, NSG/VM/Storage edits, ServiceHealth)
         try:
-            since_iso = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=14)).strftime('%Y-%m-%dT%H:%M:%SZ')
-            flt = urllib.parse.quote(f"eventTimestamp ge '{since_iso}'", safe='')
-            act_vals = self._get(f"/subscriptions/{self.sub}/providers/microsoft.insights/eventtypes/management/values?api-version=2015-04-01&%24filter={flt}").get('value', [])
+            act_vals = self.activity_events(14)
         except Exception:
             act_vals = []
 
@@ -296,12 +346,14 @@ class AzureConnector(Connector):
             cat = 'identity' if 'roleassignments' in op_val or 'authorization' in op_val else 'workload' if 'virtualmachines' in op_val else 'cloud'
             out.append(dict(
                 source='Azure Activity Log',
+                ts=_iso_ts(ev.get('eventTimestamp')),      # when it happened, not when it was pulled: behaviour baselines depend on the hour
                 rule=op_val or 'azure.activity',
                 title=f"Azure: {op_lbl} ({res_name})",
                 description=f"Caller {caller} executed {op_lbl} with status {st_val or 'Succeeded'} in subscription {self.sub}.",
                 severity=sev,
                 category=cat,
-                entities=dict(user=caller, resource=res_name, account=self.sub),
+                entities=dict(user=caller, resource=res_name, account=self.sub, host=_vm_name(res_id),
+                              ip=_clean_ip((ev.get('httpRequest') or {}).get('clientIpAddress') or (ev.get('claims') or {}).get('ipaddr'))),
                 raw={'azure_event_id': eid, 'operation': op_val, 'status': st_val},
             ))
 
@@ -309,6 +361,194 @@ class AzureConnector(Connector):
         self.store.mem_set('azure', 'act_seen', sorted(act_seen)[-2000:])
         self.last_poll, self.last_count = time.time(), len(out)
         return out
+
+    # ---- raw identity activity for the Identity and Behaviour Agent. These are records, not alerts:
+    #      every sign-in and control-plane call, so a baseline is built from what people actually do.
+    def _call(self, url, scope, body=None, timeout=30):
+        """GET, or POST JSON when a body is given. Returns (HTTP status, parsed JSON or {})."""
+        headers = {'Authorization': 'Bearer ' + self.cred.get_token(scope).token, 'Accept': 'application/json'}
+        data = None
+        if body is not None:
+            data, headers['Content-Type'] = json.dumps(body).encode(), 'application/json'
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.load(e)
+            except ValueError:
+                return e.code, {}
+
+    def activity_events(self, days=14):
+        """Every Activity Log record of the last `days` days, all pages. Kept for 45 seconds so the alert poll and the
+        behaviour feed share one download."""
+        cached = getattr(self, '_act_cache', None)
+        if cached and cached[1] == days and time.time() - cached[0] < 45:
+            return cached[2]
+        since_iso = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        flt = urllib.parse.quote(f"eventTimestamp ge '{since_iso}'", safe='')
+        url = f'https://management.azure.com/subscriptions/{self.sub}/providers/microsoft.insights/eventtypes/management/values?api-version=2015-04-01&%24filter={flt}'
+        vals = []
+        for _ in range(25):
+            status, doc = self._call(url, ARM_SCOPE, timeout=40)
+            if status != 200:
+                if not vals:
+                    raise RuntimeError(f'Activity Log returned HTTP {status}')
+                break
+            vals += doc.get('value', [])
+            url = doc.get('nextLink')
+            if not url:
+                break
+        self._act_cache = (time.time(), days, vals)
+        return vals
+
+    def _workspaces(self):
+        """Log Analytics workspaces in the subscription, as (name, workspace id). Looked up once an hour."""
+        cached = getattr(self, '_ws_cache', None)
+        if cached and time.time() - cached[0] < 3600:
+            return cached[1]
+        vals = self._get(f'/subscriptions/{self.sub}/providers/Microsoft.OperationalInsights/workspaces?api-version=2022-10-01').get('value', [])
+        ws = [(w.get('name'), (w.get('properties') or {}).get('customerId')) for w in vals if (w.get('properties') or {}).get('customerId')]
+        self._ws_cache = (time.time(), ws)
+        return ws
+
+    def _log_query(self, workspace_id, query):
+        status, doc = self._call(f'https://api.loganalytics.io/v1/workspaces/{workspace_id}/query', LOGS_SCOPE, {'query': query}, timeout=60)
+        if status != 200:
+            raise RuntimeError(((doc.get('error') or {}).get('innererror') or doc.get('error') or {}).get('message') or f'HTTP {status}')
+        tables = doc.get('tables') or [{}]
+        cols = [c['name'] for c in tables[0].get('columns', [])]
+        return [dict(zip(cols, row)) for row in tables[0].get('rows', [])]
+
+    def _skip_table(self, workspace_id, table):
+        """True while a workspace is known not to hold a table (asked again after an hour)."""
+        return time.time() - self.__dict__.setdefault('_no_table', {}).get((workspace_id, table), 0) < 3600
+
+    def geo(self, ips):
+        """Country code for public addresses, from Traffic Analytics (NTAIpDetails) in the subscription's own workspaces.
+        Nothing is sent outside Azure. Addresses Traffic Analytics has not seen stay unknown."""
+        cache = self.__dict__.setdefault('_geo_cache', {})
+        if len(cache) > 20000:
+            cache.clear()
+        need = []
+        for ip in set(ips):
+            try:
+                if ip and ip not in cache and ipaddress.ip_address(ip).is_global:
+                    need.append(str(ipaddress.ip_address(ip)))
+            except ValueError:
+                pass
+        for start in range(0, len(need), 200):
+            chunk = need[start:start + 200]
+            for _, wid in self._workspaces():
+                if self._skip_table(wid, 'NTAIpDetails'):
+                    continue
+                try:
+                    rows = self._log_query(wid, 'NTAIpDetails | where TimeGenerated > ago(30d) | where Ip in ('
+                                           + ','.join(f"'{ip}'" for ip in chunk) + ') | summarize arg_max(TimeGenerated, Location) by Ip')
+                except Exception:
+                    self._no_table[(wid, 'NTAIpDetails')] = time.time()
+                    continue
+                for r in rows:
+                    if r.get('Location'):
+                        cache[r['Ip']] = str(r['Location']).upper()
+            for ip in chunk:
+                cache.setdefault(ip, None)
+        return {ip: cache.get(ip) for ip in ips if ip}
+
+    def identity_events(self, since_ts):
+        """Identity activity since `since_ts`, oldest first, plus the state of each source.
+        Each record: id, ts, source, user, actor_type, ip, country, host, rule, action, target, target_type.
+          * Azure Activity Log: who called the control plane, from which address, on which resource.
+          * Windows logons: SecurityEvent 4624 in any Log Analytics workspace (interactive, network and remote desktop).
+          * Entra sign-ins: Microsoft Graph auditLogs/signIns. Needs the AuditLog.Read.All application permission."""
+        out, status = [], {}
+        days = max(1, min(14, int((time.time() - since_ts) / 86400) + 1))
+        since_iso = datetime.datetime.fromtimestamp(since_ts, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+        try:
+            n = 0
+            for ev in self.activity_events(days):
+                ts, caller, eid = _iso_ts(ev.get('eventTimestamp')), ev.get('caller'), ev.get('eventDataId') or ev.get('id')
+                state = ((ev.get('status') or {}).get('value') or '').lower()
+                if not ts or not caller or not eid or ts < since_ts or state in ('started', 'accepted'):
+                    continue            # 'started' and 'accepted' are the same call as the record that follows them
+                op = ((ev.get('operationName') or {}).get('value') or '').lower()
+                rid = ev.get('resourceId') or ''
+                host = _vm_name(rid)
+                out.append(dict(id='act:' + eid, ts=ts, source='Azure Activity Log', user=caller, actor_type='user' if '@' in caller else 'service_acct',
+                                ip=_clean_ip((ev.get('httpRequest') or {}).get('clientIpAddress') or (ev.get('claims') or {}).get('ipaddr')), country=None,
+                                host=host, rule=op or 'azure.activity', action=_verb(op), target=host or (rid.split('/')[-1] if rid else None),
+                                target_type='host' if host else None))
+                n += 1
+            status['Azure Activity Log'] = dict(ok=True, records=n)
+        except Exception as e:
+            status['Azure Activity Log'] = dict(ok=False, detail=f'{type(e).__name__}: {e}'[:200])
+
+        try:
+            n, held = 0, []
+            for name, wid in self._workspaces():
+                if self._skip_table(wid, 'SecurityEvent'):
+                    continue
+                try:
+                    rows = self._log_query(wid, f"""SecurityEvent
+| where TimeGenerated > datetime({since_iso}) and EventID == 4624 and LogonType in ({','.join(str(t) for t in LOGON_TYPES)})
+| where AccountType != 'Machine' and TargetUserName !endswith '$'
+| where TargetUserName !in~ ('ANONYMOUS LOGON', 'SYSTEM', 'LOCAL SERVICE', 'NETWORK SERVICE', '-', '')
+| where TargetDomainName !in~ ('Window Manager', 'Font Driver Host', 'NT AUTHORITY', 'NT SERVICE')
+| project TimeGenerated, TargetUserName, TargetDomainName, Computer, IpAddress, LogonType, EventRecordId
+| order by TimeGenerated asc
+| take 5000""")
+                except Exception:
+                    self._no_table[(wid, 'SecurityEvent')] = time.time()
+                    continue
+                held.append(name)
+                for r in rows:
+                    ts, user, host = _iso_ts(r.get('TimeGenerated')), r.get('TargetUserName'), str(r.get('Computer') or '').split('.')[0]
+                    if not ts or not user or not host:
+                        continue
+                    dom = r.get('TargetDomainName')
+                    kind = LOGON_TYPES.get(int(r.get('LogonType') or 0), 'logon')
+                    out.append(dict(id=f"win:{host}:{r.get('EventRecordId')}", ts=ts, source='Windows logons', user=f'{dom}\\{user}' if dom else user, actor_type='user',
+                                    ip=_clean_ip(r.get('IpAddress')), country=None, host=host, rule=f'windows logon ({kind})',
+                                    action='remote' if kind in ('remote desktop', 'network') else 'login', target=host, target_type='host'))
+                    n += 1
+            status['Windows logons'] = dict(ok=bool(held), records=n, detail=('workspace ' + ', '.join(held)) if held else 'No Log Analytics workspace holds SecurityEvent records')
+        except Exception as e:
+            status['Windows logons'] = dict(ok=False, detail=f'{type(e).__name__}: {e}'[:200])
+
+        denied = getattr(self, '_signin_denied', 0)
+        if time.time() - denied < 1800:
+            status['Entra sign-ins'] = dict(ok=False, detail='Not permitted: grant the service principal the Microsoft Graph application permission AuditLog.Read.All')
+        else:
+            try:
+                n = 0
+                url = 'https://graph.microsoft.com/v1.0/auditLogs/signIns?$top=500&$filter=' + urllib.parse.quote(f'createdDateTime ge {since_iso}', safe='')
+                for _ in range(10):
+                    code, doc = self._call(url, GRAPH_SCOPE)
+                    if code in (401, 403):
+                        self._signin_denied = time.time()
+                        raise PermissionError('Not permitted: grant the service principal the Microsoft Graph application permission AuditLog.Read.All')
+                    if code != 200:
+                        raise RuntimeError(f'Microsoft Graph returned HTTP {code}')
+                    for s in doc.get('value', []):
+                        ts, user = _iso_ts(s.get('createdDateTime')), s.get('userPrincipalName') or s.get('userId')
+                        if not ts or not user or not s.get('id') or (s.get('status') or {}).get('errorCode'):
+                            continue        # failed sign-ins are not the user's behaviour
+                        device = (s.get('deviceDetail') or {}).get('displayName')
+                        app = s.get('appDisplayName') or s.get('resourceDisplayName')
+                        out.append(dict(id='entra:' + s['id'], ts=ts, source='Entra sign-ins', user=user, actor_type='user', ip=_clean_ip(s.get('ipAddress')),
+                                        country=((s.get('location') or {}).get('countryOrRegion') or None), host=device or None,
+                                        rule=f'entra sign-in ({app})' if app else 'entra sign-in', action='login', target=app, target_type='app'))
+                        n += 1
+                    url = doc.get('@odata.nextLink')
+                    if not url:
+                        break
+                status['Entra sign-ins'] = dict(ok=True, records=n)
+            except Exception as e:
+                status['Entra sign-ins'] = dict(ok=False, detail=str(e)[:200])
+
+        out.sort(key=lambda e: e['ts'])
+        return out, status
 
     def exposures(self):
         out = []
