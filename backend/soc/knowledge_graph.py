@@ -5,7 +5,7 @@ import json
 import time
 from collections import Counter, defaultdict
 
-from .discovery import run_discovery_cycle
+from .discovery import run_discovery_cycle, scope_discovery
 
 
 CANONICAL_REL = {
@@ -68,14 +68,20 @@ def _parse_entities(raw):
     return {}
 
 
-def build_knowledge_graph(hub, refresh_discovery=False):
-    """Build & persist the Security Knowledge Graph from live Discovery + Findings + Cases + KB."""
+def build_knowledge_graph(hub, refresh_discovery=False, scope=None):
+    """Build & persist the Security Knowledge Graph from live Discovery + Findings + Cases + KB.
+
+    With an AccountScope, build it from that account's records only and return it without saving:
+    the agents always work from the full graph."""
     store = hub.store
     now = time.time()
 
     disc = store.mem_get('discovery', 'snapshot')
     if refresh_discovery or not disc:
         disc = run_discovery_cycle(hub, queue_hitl=False)
+    if scope:
+        disc = scope_discovery(disc, scope.account)
+    only = lambda table: (' AND ' + scope.where(table)[0], (scope.where(table)[1],)) if scope else ('', ())
 
     cfg_crit = set(hub.cfg.get('critical_assets', []))
     nodes = {}
@@ -155,7 +161,8 @@ def build_knowledge_graph(hub, refresh_discovery=False):
         return list(dict.fromkeys(hits))
 
     # 2. Link Open Findings onto Target Assets
-    findings = store.q("SELECT id, title, kind, severity, entities, status FROM findings WHERE status='open' AND kind!='attack-path' ORDER BY ts DESC LIMIT 200")
+    cond, args = only('findings')
+    findings = store.q(f"SELECT id, title, kind, severity, entities, status FROM findings WHERE status='open' AND kind!='attack-path'{cond} ORDER BY ts DESC LIMIT 200", args)
     finding_deg = Counter()
     for f in findings:
         ent = _parse_entities(f.get('entities'))
@@ -195,7 +202,8 @@ def build_knowledge_graph(hub, refresh_discovery=False):
                 break
 
     # 3. Link Alerts & Callers (Azure Activity / Security Actors -> Resources)
-    alerts = store.q("SELECT id, source, rule, severity, title, entities, case_id FROM alerts ORDER BY ts DESC LIMIT 120")
+    cond, args = only('alerts')
+    alerts = store.q(f"SELECT id, source, rule, severity, title, entities, case_id FROM alerts WHERE 1=1{cond} ORDER BY ts DESC LIMIT 120", args)
     for al in alerts:
         ent = _parse_entities(al.get('entities'))
         targets = match_asset_ids(ent)
@@ -443,6 +451,8 @@ def build_knowledge_graph(hub, refresh_discovery=False):
         },
     }
 
+    if scope:
+        return kg
     store.mem_set('knowledge_graph', 'graph', kg)
     store.event(
         'INFO',

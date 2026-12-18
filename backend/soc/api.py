@@ -13,10 +13,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from .account_scope import EVENT_WINDOW, from_query, get_scope
 from .agents import prompts as P, shortlived as S
 from .normalizer import normalize_batch
-from .discovery import run_discovery_cycle
+from .discovery import run_discovery_cycle, scope_discovery
 from .knowledge_graph import build_knowledge_graph
+from .onboarding import OnboardingError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -24,8 +26,11 @@ SHORT_TYPES = [S.InfraAlertValidationAgent, S.TriageAgent, S.DomainInvestigatorA
                S.PatchPlannerAgent, S.ContainmentAgent, S.VerificationAgent, S.CaseReportAgent, S.ZeroDayMitigationAgent]
 
 
-def _query_filter(sql_base, params, qs, search_cols, extra_cols):
+def _query_filter(sql_base, params, qs, search_cols, extra_cols, only=None):
     where, args = [], list(params)
+    if only:        # (condition, argument) from AccountScope.where
+        where.append(only[0])
+        args.append(only[1])
     for col, qk in extra_cols:
         val = (qs.get(qk) or [''])[0].strip()
         if val and val != 'all':
@@ -137,6 +142,12 @@ def make_handler(hub):
             offset = max(0, int(qs.get('offset', ['0'])[0] or 0))
             p = u.path.rstrip('/') or '/'
             try:
+                account = from_query(qs)        # '' means all accounts
+            except ValueError as e:
+                return self.send(400, {'error': str(e)})
+            try:
+                scope = get_scope(hub, account) if account and p.startswith('/api/') else None
+                only = lambda table: scope.where(table) if scope else None
                 if p == '/':
                     with open(os.path.join(HERE, 'live.html'), 'rb') as f:
                         return self.send(200, f.read(), 'text/html')
@@ -156,12 +167,14 @@ def make_handler(hub):
                 if p == '/api/stream':
                     return self._stream_sse()
                 if p == '/api/health':
-                    score = next((c.secure_score() if hasattr(c, 'secure_score') else None for c in hub.connectors if c.connected), None)
+                    conns = [c for c in (scope.connector(),) if c] if scope else list(hub.connectors)
+                    score = next((c.secure_score() if hasattr(c, 'secure_score') else None for c in conns if c.connected), None)
                     return self.send(200, dict(
                         status='ok', engine=getattr(hub, 'engine', 'standard'), uptime_seconds=int(time.time() - hub.started), queue=hub.q.qsize(), processed=hub.processed,
                         autonomy=hub.policy.autonomy, actions='live' if hub.cfg.get('execute') and hub.gateway.handlers else 'dry-run',
                         model=dict(enabled=hub.llm.enabled, provider=getattr(hub.llm, 'provider', None) if hub.llm.enabled else None, name=hub.llm.model if hub.llm.enabled else None, note=hub.llm.why),
-                        connectors=[c.info() for c in hub.connectors],
+                        connectors=[c.info() for c in conns],
+                        scope=scope.summary() if scope else None,
                         secure_score=score,
                         ingest_sources=sorted(hub.ingest_stats.values(), key=lambda x: x['last_ts'] or 0, reverse=True),
                         auth_required=bool(token),
@@ -199,11 +212,11 @@ def make_handler(hub):
                     return self.send(200, dict(model_enabled=hub.llm.enabled, guard=P.GUARD, agents=P.BY_AGENT))
                 if p == '/api/alerts':
                     sql, args = _query_filter('SELECT * FROM alerts', (), qs, ('id', 'title', 'source', 'rule', 'entities', 'reason'),
-                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')))
+                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')), only('alerts'))
                     return self.send(200, store.q(sql + ' ORDER BY ts DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/cases':
                     sql, args = _query_filter('SELECT * FROM cases', (), qs, ('id', 'title', 'entities', 'summary', 'report'),
-                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')))
+                                              (('severity', 'severity'), ('category', 'category'), ('status', 'status'), ('verdict', 'verdict')), only('cases'))
                     return self.send(200, store.q(sql + ' ORDER BY opened DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 m = re.fullmatch(r'/api/cases/([\w-]+)', p)
                 if m:
@@ -220,24 +233,36 @@ def make_handler(hub):
                     ))
                 if p == '/api/events':
                     sql, args = _query_filter('SELECT * FROM events', (), qs, ('agent', 'event', 'message', 'case_id'), (('level', 'level'),))
+                    if scope:
+                        rows = store.q(sql + ' ORDER BY id DESC LIMIT ?', (*args, EVENT_WINDOW))
+                        return self.send(200, scope.events(rows)[offset:offset + limit])
                     return self.send(200, store.q(sql + ' ORDER BY id DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/findings':
                     sql, args = _query_filter('SELECT * FROM findings', (), qs, ('id', 'title', 'detail', 'agent', 'entities'),
-                                              (('kind', 'kind'), ('severity', 'severity'), ('status', 'status')))
+                                              (('kind', 'kind'), ('severity', 'severity'), ('status', 'status')), only('findings'))
                     return self.send(200, store.q(sql + ' ORDER BY ts DESC LIMIT ? OFFSET ?', (*args, limit, offset)))
                 if p == '/api/approvals':
-                    return self.send(200, store.q('SELECT * FROM approvals ORDER BY ts DESC LIMIT ?', (limit,)))
+                    rows = store.q('SELECT * FROM approvals ORDER BY ts DESC LIMIT ?', (limit,))
+                    return self.send(200, scope.linked(rows) if scope else rows)
                 if p == '/api/actions':
-                    return self.send(200, store.q('SELECT * FROM actions ORDER BY ts DESC LIMIT ?', (limit,)))
+                    rows = store.q('SELECT * FROM actions ORDER BY ts DESC LIMIT ?', (limit,))
+                    return self.send(200, scope.linked(rows) if scope else rows)
                 if p == '/api/discovery':
                     snap = store.mem_get('discovery', 'snapshot')
                     if not snap:
                         snap = run_discovery_cycle(hub, queue_hitl=False)
-                    return self.send(200, snap)
+                    return self.send(200, scope_discovery(snap, account) if scope else snap)
                 if p == '/api/network':
                     mon = getattr(hub, 'netmon', None)
                     return self.send(200, mon.state()) if mon else self.send(503, {'error': 'Network monitor is not running'})
+                if p == '/api/onboarding':
+                    ob = getattr(hub, 'onboarding', None)
+                    return self.send(200, ob.list()) if ob else self.send(503, {'error': 'Onboarding is not running'})
+                if p == '/onboarding':
+                    return self._serve_file('onboarding.html')
                 if p == '/api/knowledge-graph':
+                    if scope:
+                        return self.send(200, build_knowledge_graph(hub, scope=scope))
                     kg = store.mem_get('knowledge_graph', 'graph')
                     if not kg:
                         kg = build_knowledge_graph(hub)
@@ -344,6 +369,22 @@ def make_handler(hub):
                     hub.policy.autonomy = bool(body.get('enabled'))
                     store.event('WARN', by, 'policy.autonomy_' + ('resumed' if hub.policy.autonomy else 'paused'), 'Autonomous actions ' + ('resumed' if hub.policy.autonomy else 'paused'))
                     return self.send(200, {'autonomy': hub.policy.autonomy})
+                if p.startswith('/api/onboarding'):
+                    ob = getattr(hub, 'onboarding', None)
+                    if not ob:
+                        return self.send(503, {'error': 'Onboarding is not running'})
+                    try:
+                        if p == '/api/onboarding/test':
+                            return self.send(200, ob.test(body))
+                        if p == '/api/onboarding':
+                            code, res = ob.onboard(body, by)
+                            return self.send(code, res)
+                        m = re.fullmatch(r'/api/onboarding/([\w-]+)/remove', p)
+                        if m:
+                            return self.send(200, {'ok': True}) if ob.remove(m[1], by) else self.send(404, {'error': 'No such account'})
+                    except OnboardingError as e:
+                        return self.send(400, {'ok': False, 'error': str(e)})
+                    return self.send(404, {'error': 'Not found'})
                 if p == '/api/change-windows':
                     w = dict(target=str(body['target']), start=float(body['start']), end=float(body['end']), ref=str(body.get('ref', '')))
                     store.mem_set('hub', 'change_windows', store.mem_get('hub', 'change_windows', []) + [w])

@@ -31,6 +31,8 @@ def main():
     if os.environ.get('PORT'):
         cfg['port'] = int(os.environ['PORT'])
     hub = build_hub(cfg)
+    from soc.onboarding import Onboarding
+    hub.onboarding = Onboarding(hub).restore_async()
     from soc.preventive import PreventiveSOC
     hub.prevent = PreventiveSOC(hub)
     hub.start()

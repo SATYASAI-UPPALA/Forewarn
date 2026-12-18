@@ -32,7 +32,14 @@ const LENSES = [
   ['threats', 'Findings & Actors'],
 ];
 
-export function KnowledgeGraphViz({ kg, isLive, onRebuildKg }) {
+// A finding node's id is `fnd:<finding id>`; returns the finding id, or null for any other node.
+export function findingIdOfNode(node) {
+  if (!node || node.node_type !== 'finding') return null;
+  const id = String(node.id || '');
+  return id.startsWith('fnd:') ? id.slice(4) : node.label || null;
+}
+
+export function KnowledgeGraphViz({ kg, isLive, onRebuildKg, onOpenFinding }) {
   const [lens, setLens] = useState('all');
   const [selectedId, setSelectedId] = useState(null);
   const [rebuilding, setRebuilding] = useState(false);
@@ -271,6 +278,8 @@ export function KnowledgeGraphViz({ kg, isLive, onRebuildKg }) {
             const isChoke = layout.chokes.has(node.id);
             const isSel = selectedId === node.id;
             const isDim = connectedSet && !connectedSet.has(node.id);
+            const findingId = onOpenFinding ? findingIdOfNode(node) : null;
+            const activate = () => (findingId ? onOpenFinding(findingId) : setSelectedId(isSel ? null : node.id));
             const rx = x - layout.nodeW / 2;
             const ry = y - layout.nodeH / 2;
             const sub = node.node_type === 'agent_consumer'
@@ -286,10 +295,11 @@ export function KnowledgeGraphViz({ kg, isLive, onRebuildKg }) {
                 style=${{ '--c': st.color, cursor: 'pointer' }}
                 tabIndex="0"
                 role="button"
-                aria-label=${`${node.label}: ${st.label}`}
-                onClick=${() => setSelectedId(isSel ? null : node.id)}
-                onKeyDown=${(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), setSelectedId(isSel ? null : node.id))}
+                aria-label=${findingId ? `Open finding ${findingId} in Findings` : `${node.label}: ${st.label}`}
+                onClick=${activate}
+                onKeyDown=${(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), activate())}
               >
+                ${findingId ? html`<title>${`Open finding ${findingId}${node.title ? ` — ${node.title}` : ''}`}</title>` : null}
                 <rect x=${rx} y=${ry} width=${layout.nodeW} height=${layout.nodeH} rx="10" />
                 <circle cx=${rx + 14} cy=${y} r="4.5" fill=${st.color} />
                 <text className="t" x=${rx + 26} y=${y - 3}>${String(node.label || '').slice(0, 21)}</text>
@@ -331,6 +341,14 @@ export function KnowledgeGraphViz({ kg, isLive, onRebuildKg }) {
                       ${selectedRelations.slice(0, 8).map((r, i) => {
                         const otherId = r.from === selectedNode.id ? r.to : r.from;
                         const other = layout.pos.get(otherId)?.node;
+                        const relFinding = onOpenFinding ? findingIdOfNode(other) : null;
+                        if (relFinding) {
+                          return html`
+                            <button key=${i} className="tag kg-chip-link" title=${other.title || ''} onClick=${() => onOpenFinding(relFinding)}>
+                              Open finding ${relFinding} →
+                            </button>
+                          `;
+                        }
                         return html`
                           <span key=${i} className="tag">
                             ${r.from === selectedNode.id ? `-> ${r.rel} ->` : `<- ${r.rel} <-`} ${other ? other.label : otherId}
