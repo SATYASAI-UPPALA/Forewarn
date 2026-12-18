@@ -22,6 +22,7 @@ import {
   saveConnectionSettings,
 } from './lib/api.js';
 import { LiveBanner, Toast } from './components/Common.js';
+import { AccountNotice, AccountSwitcher, onboardingHref } from './components/AccountSwitcher.js';
 import { buildFlowModel } from './components/AgentFlowDiagram.js';
 import { InspectorDrawer } from './components/InspectorDrawer.js';
 import { LandingSite } from './views/LandingSite.js';
@@ -186,6 +187,7 @@ function advanceDemoState(prev, paused) {
 export function App() {
   const [mode, setMode] = useState(() => (window.location.hash === '#console' ? 'app' : 'site'));
   const [view, setView] = useState('overview');
+  const [findingFocus, setFindingFocus] = useState(null);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('forewarn-theme') === 'light' ? 'light' : 'dark';
@@ -224,6 +226,17 @@ export function App() {
   const [streamStatus, setStreamStatus] = useState('idle');
   const [syncing, setSyncing] = useState(false);
   const [liveCaseSel, setLiveCaseSel] = useState(null);
+
+  // Onboarded accounts. accounts is null until the backend has answered once.
+  const [accounts, setAccounts] = useState(null);
+  const [accountsFailed, setAccountsFailed] = useState(false);
+  const [accountId, setAccountId] = useState(() => {
+    try {
+      return localStorage.getItem('forewarn-account') || '';
+    } catch (e) {
+      return '';
+    }
+  });
 
   // UI state
   const [drawer, setDrawer] = useState(null);
@@ -293,12 +306,59 @@ export function App() {
     return () => clearInterval(id);
   }, [simRunning, mode, isLive, demoPaused, demoState.step]);
 
+  const account = (accounts || []).find((a) => a.id === accountId) || null;
+  const accountSub = account ? account.subscription_id : '';
+  // A remembered account is not resolved until the account list has loaded; do not fetch everything meanwhile.
+  const accountReady = !accountId || accounts !== null;
+
+  const chooseAccount = useCallback((id) => {
+    setAccountId(id);
+    try {
+      localStorage.setItem('forewarn-account', id);
+    } catch (e) {}
+  }, []);
+
+  const refreshAccounts = useCallback(async () => {
+    try {
+      const r = await client.fetchAccounts();
+      setAccounts(r.accounts || []);
+      setAccountsFailed(false);
+    } catch (e) {
+      setAccounts((prev) => prev || []);
+      setAccountsFailed(true);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    if (mode !== 'app') return;
+    refreshAccounts();
+    const id = setInterval(refreshAccounts, 10000);
+    window.addEventListener('focus', refreshAccounts);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', refreshAccounts);
+    };
+  }, [mode, refreshAccounts]);
+
+  // Never show one account's records under another account's name
+  const scopeRef = useRef(accountSub);
+  useEffect(() => {
+    if (scopeRef.current === accountSub) return;
+    scopeRef.current = accountSub;
+    setLiveData(null);
+    setLiveCaseSel(null);
+    setDrawer(null);
+    setFindingFocus(null);
+  }, [accountSub]);
+
   // Live backend snapshot + SSE stream
   const refreshLive = useCallback(
     async (caseOverride = undefined) => {
+      if (!accountReady) return;
       try {
         const targetCase = caseOverride !== undefined ? caseOverride : liveCaseSel;
-        const snap = await client.fetchSnapshot(targetCase);
+        const snap = await client.fetchSnapshot(targetCase, accountSub);
+        if (scopeRef.current !== accountSub) return; // the user switched while this was loading
         setLiveData(snap);
         setLiveCaseSel(snap.caseSel);
         setLiveOk(true);
@@ -308,7 +368,7 @@ export function App() {
         setLiveErr(e.message || 'Unreachable');
       }
     },
-    [client, liveCaseSel]
+    [client, liveCaseSel, accountSub, accountReady]
   );
 
   useEffect(() => {
@@ -367,6 +427,20 @@ export function App() {
     setMode('site');
     setDrawer(null);
     window.scrollTo(0, 0);
+  };
+
+  // Pick an onboarded account ('' = all). Accounts are live data, so leave a demo tenant if one is open.
+  const switchAccount = (id) => {
+    const next = (accounts || []).find((a) => a.id === id);
+    chooseAccount(next ? next.id : '');
+    if (!isLive) {
+      setTenant('live');
+      setDrawer(null);
+      try {
+        localStorage.setItem('forewarn-tenant', 'live');
+      } catch (e) {}
+    }
+    toast(next ? `Showing ${next.display_name}` : 'Showing all accounts');
   };
 
   const switchTenant = (id) => {
@@ -709,6 +783,14 @@ export function App() {
           : []
       );
 
+  // Knowledge-graph node -> Findings tab, with that finding opened as a detail card
+  const openLiveFinding = (findingId) => {
+    setFindingFocus(findingId);
+    setDrawer(null);
+    setView('findings');
+    window.scrollTo(0, 0);
+  };
+
   const openCaseAndGo = (caseId) => {
     setLiveCaseSel(caseId);
     setDrawer(null);
@@ -767,6 +849,8 @@ export function App() {
           liveData=${liveData}
           demoState=${demoState}
           onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          focusId=${findingFocus}
+          onFocusFinding=${setFindingFocus}
         />`;
       case 'incidents':
         return html`<${IncidentsView}
@@ -797,7 +881,7 @@ export function App() {
           onRunDiscoveryScan=${isLive ? async () => {
             try {
               const snap = await client.runDiscoveryScan(true);
-              toast(`Discovery scan complete: ${snap.total_assets} assets across 8 domains`);
+              toast(`Discovery scan complete: ${snap.total_assets} assets across ${account ? 'all accounts' : '8 domains'}`);
               refreshLive();
             } catch (e) {
               toast(e.message);
@@ -814,6 +898,7 @@ export function App() {
           } : null}
           onDecideApproval=${handleDecideApproval}
           onToast=${toast}
+          onOpenKgFinding=${isLive ? openLiveFinding : null}
         />`;
       case 'paths':
         return html`<${AttackPathsView}
@@ -821,6 +906,7 @@ export function App() {
           liveData=${liveData}
           demoState=${demoState}
           onOpenFinding=${(id) => setDrawer({ type: 'finding', id })}
+          onOpenKgFinding=${isLive ? openLiveFinding : null}
           onRebuildKg=${isLive ? async () => {
             try {
               const kg = await client.rebuildKnowledgeGraph();
@@ -959,6 +1045,15 @@ export function App() {
             <${Icon} name=${navCollapsed ? 'sideExpand' : 'sideCollapse'} />
           </button>
         </div>
+        <${AccountSwitcher}
+          accounts=${accounts}
+          current=${account}
+          isLive=${isLive}
+          failed=${accountsFailed}
+          tenantLabel=${(TENANTS.find((t) => t[0] === tenant) || ['', ''])[1]}
+          onSelect=${switchAccount}
+          onOpen=${refreshAccounts}
+        />
         <nav id="nav" aria-label="Console">
           ${NAV.map((item) =>
             item.group
@@ -1083,6 +1178,8 @@ export function App() {
                 onOpenIngest=${() => setDrawer({ type: 'ingest' })}
               />`}
 
+          ${isLive && account ? html`<${AccountNotice} account=${account} health=${liveData && liveData.health} onShowAll=${() => switchAccount('')} />` : null}
+
           <main id="view">${renderView()}</main>
         </div>
       </div>
@@ -1118,6 +1215,21 @@ export function App() {
                 ic: x.id,
                 run: () => { setView(x.id); window.scrollTo(0, 0); },
               })),
+              ...(accounts || []).map((a) => ({
+                label: `Switch account: ${a.display_name}`,
+                hint: `${a.org_name} · ${a.environment}`,
+                ic: 'cloud',
+                run: () => switchAccount(a.id),
+              })),
+              ...((accounts || []).length
+                ? [{ label: 'Switch account: All accounts', hint: 'Every connected account together', ic: 'layers', run: () => switchAccount('') }]
+                : []),
+              {
+                label: 'Onboard another account',
+                hint: 'Connect a new Azure subscription',
+                ic: 'plus',
+                run: () => window.location.assign(onboardingHref()),
+              },
               ...TENANTS.map(([tid, tlbl]) => ({
                 label: `Switch tenant: ${tlbl}`,
                 hint: 'Change active workspace',

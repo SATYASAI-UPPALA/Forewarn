@@ -16,6 +16,7 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive }) {
             <a href="#before">Preemptive defence</a>
             <a href="#loops">How it works</a>
             <a href="#arch">Architecture</a>
+            <a href="onboarding.html">Onboard</a>
             <button className="theme-btn" onClick=${onToggleTheme} aria-label=${`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
               <${Icon} name=${theme === 'light' ? 'moon' : 'sun'} />
               ${theme === 'light' ? 'Dark mode' : 'Light mode'}

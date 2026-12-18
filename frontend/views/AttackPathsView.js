@@ -5,7 +5,7 @@ import { EmptyState, KpiCard, Panel, SeverityPill } from '../components/Common.j
 import { KnowledgeGraphViz } from '../components/KnowledgeGraphViz.js';
 import { LiveAzureAttackCanvas } from '../components/LiveAzureAttackCanvas.js';
 
-export function AttackPathsView({ isLive, liveData, demoState, onOpenFinding, onRebuildKg, onTriggerLiveAttack, onGoView }) {
+export function AttackPathsView({ isLive, liveData, demoState, onOpenFinding, onOpenKgFinding, onRebuildKg, onTriggerLiveAttack, onGoView }) {
   const [pathSel, setPathSel] = useState(null);
   const [kgMode, setKgMode] = useState('canvas');
 
@@ -54,8 +54,8 @@ export function AttackPathsView({ isLive, liveData, demoState, onOpenFinding, on
         >
           ${(kg.nodes || []).length
             ? kgMode === 'canvas'
-              ? html`<${LiveAzureAttackCanvas} kg=${kg} liveData=${liveData} onTriggerLiveAttack=${onTriggerLiveAttack} onRebuildKg=${onRebuildKg} />`
-              : html`<${KnowledgeGraphViz} kg=${kg} isLive=${true} onRebuildKg=${onRebuildKg} />`
+              ? html`<${LiveAzureAttackCanvas} kg=${kg} liveData=${liveData} onTriggerLiveAttack=${onTriggerLiveAttack} onRebuildKg=${onRebuildKg} onOpenFinding=${onOpenKgFinding} />`
+              : html`<${KnowledgeGraphViz} kg=${kg} isLive=${true} onRebuildKg=${onRebuildKg} onOpenFinding=${onOpenKgFinding} />`
             : html`<${EmptyState} text="No live Knowledge Graph nodes yet. Click Sync cloud or Rebuild Knowledge Graph to pull Azure assets." />`}
         </${Panel}>
 

@@ -130,6 +130,7 @@ export function AssetDiscoveryView({
   onRebuildKg,
   onDecideApproval,
   onToast,
+  onOpenKgFinding,
 }) {
   const [domainFilter, setDomainFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
@@ -479,7 +480,7 @@ export function AssetDiscoveryView({
                 <${KpiCard} label="Graph attack chains" value=${kg.chain_count} tone=${kg.chain_count ? 'tone-orange' : 'tone-green'} foot="Fed into Attack Path & Patch agents" />
               </div>
 
-              <${KnowledgeGraphViz} kg=${kg} isLive=${isLive} onRebuildKg=${onRebuildKg} />
+              <${KnowledgeGraphViz} kg=${kg} isLive=${isLive} onRebuildKg=${onRebuildKg} onOpenFinding=${onOpenKgFinding} />
 
               ${(kg.choke_points || []).length
                 ? html`

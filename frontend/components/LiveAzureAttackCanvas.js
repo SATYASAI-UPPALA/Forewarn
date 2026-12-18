@@ -1,5 +1,6 @@
 import { html, useEffect, useMemo, useRef, useState } from '../lib/html.js';
 import { Icon } from '../lib/icons.js';
+import { findingIdOfNode } from './KnowledgeGraphViz.js';
 
 const FLOW_STAGES = [
   {
@@ -118,7 +119,7 @@ function colorForNode(n) {
   return '#60A5FA';
 }
 
-export function LiveAzureAttackCanvas({ kg, liveData, onTriggerLiveAttack, onRebuildKg }) {
+export function LiveAzureAttackCanvas({ kg, liveData, onTriggerLiveAttack, onRebuildKg, onOpenFinding }) {
   const [stageIdx, setStageIdx] = useState(3); // Default to Stage 4 so the attack path is immediately expressive
   const [playing, setPlaying] = useState(false);
   const [launching, setLaunching] = useState(false);
@@ -429,22 +430,43 @@ export function LiveAzureAttackCanvas({ kg, liveData, onTriggerLiveAttack, onReb
     };
   }, []);
 
-  const handleMouseMove = (ev) => {
+  // Nearest node within 16px of the pointer (nearest, so overlapping nodes resolve to the one under the cursor;
+  // the margin keeps slowly drifting nodes easy to click)
+  const nodeAt = (ev) => {
     const cv = canvasRef.current;
-    if (!cv) return;
+    if (!cv) return null;
     const r = cv.getBoundingClientRect();
     const x = ev.clientX - r.left;
     const y = ev.clientY - r.top;
     const pos = physRef.current;
-    let found = null;
+    let best = null;
+    let bestD = 256;
     for (const n of graphData.nodes) {
       const p = pos[n.id];
-      if (p && (p.x - x) ** 2 + (p.y - y) ** 2 <= 144) {
-        found = { n, x: Math.min(x + 12, Math.max(12, r.width - 260)), y: Math.min(y + 12, Math.max(12, r.height - 110)) };
-        break;
+      if (!p) continue;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d <= bestD) {
+        bestD = d;
+        best = n;
       }
     }
-    setHoverInfo(found);
+    return best ? { n: best, x, y, r } : null;
+  };
+
+  const handleMouseMove = (ev) => {
+    const hit = nodeAt(ev);
+    setHoverInfo(
+      hit
+        ? { n: hit.n, x: Math.min(hit.x + 12, Math.max(12, hit.r.width - 260)), y: Math.min(hit.y + 12, Math.max(12, hit.r.height - 110)) }
+        : null
+    );
+  };
+
+  const handleClick = (ev) => {
+    if (!onOpenFinding) return;
+    const hit = nodeAt(ev);
+    const fid = hit && findingIdOfNode(hit.n);
+    if (fid) onOpenFinding(fid);
   };
 
   const curStage = FLOW_STAGES[stageIdx] || FLOW_STAGES[0];
@@ -504,6 +526,7 @@ export function LiveAzureAttackCanvas({ kg, liveData, onTriggerLiveAttack, onReb
         <canvas
           ref=${canvasRef}
           onMouseMove=${handleMouseMove}
+          onClick=${handleClick}
           onMouseLeave=${() => setHoverInfo(null)}
           style=${{ width: '100%', height: '380px', display: 'block', cursor: hoverInfo ? 'pointer' : 'default' }}
         ></canvas>
@@ -530,7 +553,13 @@ export function LiveAzureAttackCanvas({ kg, liveData, onTriggerLiveAttack, onReb
                   ? html`<div style=${{ color: 'var(--blue)' }}>Roles: ${(hoverInfo.n.roles || []).join(', ')}</div>`
                   : null}
                 ${hoverInfo.n.exposure ? html`<div style=${{ color: 'var(--muted)' }}>${hoverInfo.n.exposure}</div>` : null}
+                ${hoverInfo.n.node_type === 'finding' && hoverInfo.n.title
+                  ? html`<div style=${{ color: 'var(--text)' }}>${hoverInfo.n.title}</div>`
+                  : null}
                 <div className="num" style=${{ marginTop: '3px', color: 'var(--strong)' }}>Risk score: ${hoverInfo.n.risk_score || 40}</div>
+                ${onOpenFinding && hoverInfo.n.node_type === 'finding'
+                  ? html`<div style=${{ marginTop: '4px', color: 'var(--blue)', fontWeight: 600 }}>Click to open finding details →</div>`
+                  : null}
               </div>
             `
           : null}

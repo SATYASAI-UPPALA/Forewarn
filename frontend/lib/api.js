@@ -69,25 +69,31 @@ export class SocApiClient {
     return data;
   }
 
-  async fetchSnapshot(selectedCaseId = null) {
+  fetchAccounts() {
+    return this.get('/api/onboarding', 5000);
+  }
+
+  // account: a subscription ID to limit the records to, or '' for every connected account
+  async fetchSnapshot(selectedCaseId = null, account = '') {
     const safeGet = (p, fallback) => this.get(p).catch(() => fallback);
+    const scoped = (p) => (account ? `${p}${p.includes('?') ? '&' : '?'}account=${encodeURIComponent(account)}` : p);
     const [
       health, agents, alerts, cases, findings, approvals, actions, events,
       kb, config, graph, discovery, knowledgeGraph, prevent, preventKg, preventPredictions,
     ] = await Promise.all([
-      this.get('/api/health'),
+      this.get(scoped('/api/health')),
       this.get('/api/agents?limit=80'),
-      safeGet('/api/alerts?limit=500', []),
-      safeGet('/api/cases?limit=500', []),
-      safeGet('/api/findings?limit=500', []),
-      safeGet('/api/approvals?limit=500', []),
-      safeGet('/api/actions?limit=500', []),
-      safeGet('/api/events?limit=500', []),
+      safeGet(scoped('/api/alerts?limit=500'), []),
+      safeGet(scoped('/api/cases?limit=500'), []),
+      safeGet(scoped('/api/findings?limit=500'), []),
+      safeGet(scoped('/api/approvals?limit=500'), []),
+      safeGet(scoped('/api/actions?limit=500'), []),
+      safeGet(scoped('/api/events?limit=500'), []),
       safeGet('/api/knowledge', { patterns: [] }),
       safeGet('/api/config', null),
       safeGet('/api/graph', null),
-      safeGet('/api/discovery', null),
-      safeGet('/api/knowledge-graph', null),
+      safeGet(scoped('/api/discovery'), null),
+      safeGet(scoped('/api/knowledge-graph'), null),
       safeGet('/api/demo/state', null),
       safeGet('/api/demo/kg', null),
       safeGet('/api/demo/predictions', []),

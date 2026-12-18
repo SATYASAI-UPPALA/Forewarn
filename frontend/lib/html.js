@@ -6,6 +6,7 @@ const html = window.htm.bind(React.createElement);
 export const {
   useState,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useCallback,

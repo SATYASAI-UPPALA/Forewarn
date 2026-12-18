@@ -195,10 +195,11 @@ def run_discovery_cycle(hub, queue_hitl=True):
     for c in hub.connectors:
         if not c.connected:
             continue
+        found = {}      # what this one connector sees; merged below so every asset knows its account
         if c.name == 'Azure':
             # Record Azure Service Principal as a Machine Identity asset
             sp_id = f"id:azure-sp:{c.sub}"
-            items_by_id[sp_id] = {
+            found[sp_id] = {
                 'id': sp_id,
                 'name': 'Forewarn Azure App SP',
                 'domain': 'identities',
@@ -222,7 +223,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 'cmdb_synced': True,
             }
             entra = c.entra_identities() if hasattr(c, 'entra_identities') else {'connected': False, 'users': [], 'dir_roles': {}}
-            entra_connected = bool(entra.get('connected'))
+            entra_connected = entra_connected or bool(entra.get('connected'))
             entra_by_id = {u.get('id'): u for u in entra.get('users', []) if u.get('id')}
             dir_roles = entra.get('dir_roles', {}) or {}
             rbac_list = (
@@ -260,7 +261,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 is_sub = c.sub in scopes or 'subscription' in scopes
                 aid = f"az:rbac:{pid[:12]}"
                 kind_label, category, category_desc = _identity_group(tier, ptype)
-                items_by_id[aid] = {
+                found[aid] = {
                     'id': aid,
                     'name': display,
                     'principal_id': pid,
@@ -295,7 +296,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 roles = droles or ['Entra Member (No Sub RBAC)']
                 aid = f"az:user:{uid[:12]}"
                 kind_label, category, category_desc = _identity_group(tier, 'User')
-                items_by_id[aid] = {
+                found[aid] = {
                     'id': aid,
                     'name': u.get('displayName') or u.get('userPrincipalName') or f"User {uid[:8]}",
                     'principal_id': uid,
@@ -322,7 +323,8 @@ def run_discovery_cycle(hub, queue_hitl=True):
                 }
         for res in c.discover_assets():
             mapped = _classify_azure_resource(res)
-            items_by_id[mapped['id']] = mapped
+            found[mapped['id']] = mapped
+        _merge_account(items_by_id, found, getattr(c, 'sub', None))
 
     # 2. Merge configured / manual software inventory (Code & Supply Chain / IT)
     inv_items = (hub.cfg.get('inventory', []) or []) + (hub.agents['vuln'].mem('inventory', []) or [])
@@ -374,7 +376,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
 
     # 4. Merge entities seen only in logs (hosts, accounts, permission grants) that no inventory source confirmed.
     # What each one is comes from the alerts it appeared in, not from the name alone.
-    seen_as, seen_rules = {}, {}
+    seen_as, seen_rules, seen_accounts = {}, {}, {}
     for al in store.q("SELECT rule, entities FROM alerts ORDER BY ts DESC LIMIT 5000"):
         ent = al.get('entities') or {}
         if isinstance(ent, str):
@@ -386,6 +388,8 @@ def run_discovery_cycle(hub, queue_hitl=True):
             if v and k in ('host', 'user', 'resource', 'account'):
                 seen_as.setdefault(str(v), set()).add(k)
                 seen_rules.setdefault(str(v), set()).add(str(al.get('rule') or '').lower())
+                if ent.get('account'):
+                    seen_accounts.setdefault(str(v), set()).add(str(ent['account']).lower())
     subs = {c.sub: (c.detail or 'Azure').split(' (')[0] for c in hub.connectors if c.connected and getattr(c, 'sub', None)}
     existing_names = {a['name'].lower() for a in items_by_id.values()}
     telemetry_assets = hub.agents['assets'].mem('assets', {}) or {}
@@ -412,6 +416,7 @@ def run_discovery_cycle(hub, queue_hitl=True):
             'drift': 'new_telemetry_entity',
             'risk_score': 64,
             'cmdb_synced': False,
+            'accounts': sorted(seen_accounts.get(name, ())),
         }
         items_by_id[aid].update(_classify_observed(name, kinds, seen_rules.get(name, set()), subs))
 
@@ -421,43 +426,12 @@ def run_discovery_cycle(hub, queue_hitl=True):
         ent = (f.get('entities') or '')
         for a in items_by_id.values():
             if (a.get('match_key') or a['name']).lower() in str(ent).lower():
-                a['risk_score'] = max(a['risk_score'], 92 if f['severity'] in ('critical', 'high') else 74)
-                a['exposure'] = f"{a['exposure']} · Finding {f['id']}"
+                views = [v for acc, v in (a.get('views') or {}).items() if acc in str(ent).lower()]
+                for rec in [a, *views]:
+                    rec['risk_score'] = max(rec['risk_score'], 92 if f['severity'] in ('critical', 'high') else 74)
+                    rec['exposure'] = f"{rec['exposure']} · Finding {f['id']}"
 
     assets_list = sorted(items_by_id.values(), key=lambda x: (-x['risk_score'], x['name']))
-
-    # Build Unified Asset Graph relationships
-    edges = []
-    by_name = {a['name']: a for a in assets_list}
-    for a in assets_list:
-        n = a['name']
-        if n.startswith('pip-') and ('opca-wks-01' in n and 'opca-wks-01' in by_name):
-            edges.append({'from': a['id'], 'to': by_name['opca-wks-01']['id'], 'rel': 'exposes'})
-        elif n.startswith('pip-') and ('opcc-wks-01' in n and 'opcc-wks-01' in by_name):
-            edges.append({'from': a['id'], 'to': by_name['opcc-wks-01']['id'], 'rel': 'exposes'})
-        elif 'nsg' in n.lower() and ('opca-wks-01' in n and 'opca-wks-01' in by_name):
-            edges.append({'from': a['id'], 'to': by_name['opca-wks-01']['id'], 'rel': 'guards'})
-        elif 'nsg' in n.lower() and ('opcc-wks-01' in n and 'opcc-wks-01' in by_name):
-            edges.append({'from': a['id'], 'to': by_name['opcc-wks-01']['id'], 'rel': 'guards'})
-        elif '/AzureMonitorWindowsAgent' in n:
-            host = n.split('/')[0]
-            if host in by_name:
-                edges.append({'from': a['id'], 'to': by_name[host]['id'], 'rel': 'monitors'})
-        elif a['domain'] == 'ai_assets' and '/' in n:
-            parent_ai = n.split('/')[0]
-            if parent_ai in by_name:
-                edges.append({'from': a['id'], 'to': by_name[parent_ai]['id'], 'rel': 'deployed_on'})
-        elif a['domain'] == 'data_assets' and ai_hub_id in items_by_id:
-            edges.append({'from': a['id'], 'to': ai_hub_id, 'rel': 'monitored_by'})
-        elif a['domain'] == 'identities' and a.get('target_scopes'):
-            for sc in a['target_scopes']:
-                if sc in by_name:
-                    edges.append({'from': a['id'], 'to': by_name[sc]['id'], 'rel': 'acts_on'})
-                elif sc == 'subscription' or len(sc) == 36:
-                    # Link subscription-scoped privileged identities to high-impact data/AI resources
-                    if a.get('privilege_tier') == 'privileged':
-                        for cr in [x for x in assets_list if x['domain'] in ('data_assets', 'ai_assets')][:3]:
-                            edges.append({'from': a['id'], 'to': cr['id'], 'rel': 'acts_on'})
 
     # Detect drift vs previous discovery snapshot
     new_ids = sorted(set(items_by_id) - set(prev_assets))
@@ -491,6 +465,87 @@ def run_discovery_cycle(hub, queue_hitl=True):
         rec['last'] = now
     store.mem_set('Asset and Telemetry Agent', 'assets', hub.agents['assets'].assets)
 
+    snapshot = _summarise(assets_list, now, new_ids, pending_cmdb, entra_connected, any(c.connected for c in hub.connectors))
+
+    store.mem_set('discovery', 'inventory', assets_list)
+    store.mem_set('discovery', 'snapshot', snapshot)
+    store.event('INFO', 'Asset Discovery Agent', 'discovery.reconciled',
+                f"Reconciled {len(assets_list)} assets across 8 domains ({shadow_count} shadow/unowned, {orphan_count} orphan candidates)")
+    return snapshot
+
+
+def _merge_account(items_by_id, found, account):
+    """Add one connector's assets. The same ID can come from two accounts (a shared identity, a default resource
+    name): show the riskier record, list both accounts on it, and keep each account's own record under "views"."""
+    acct = str(account).lower() if account else ''
+    for aid, item in found.items():
+        item['accounts'] = [acct] if acct else []
+        prev = items_by_id.get(aid)
+        if prev:
+            views = prev.get('views') or {a: dict(prev) for a in prev.get('accounts') or []}
+            if acct:
+                views[acct] = dict(item)
+            top = dict(prev if prev['risk_score'] > item['risk_score'] else item)
+            item = dict(top, accounts=sorted(views), views=views)
+        items_by_id[aid] = item
+
+
+def scope_discovery(snapshot, account, connected=True):
+    """The discovery snapshot as it would look if only this account were connected. Nothing is saved."""
+    assets = [(a.get('views') or {}).get(account) or a for a in snapshot.get('assets', []) if account in (a.get('accounts') or [])]
+    assets.sort(key=lambda x: (-x['risk_score'], x['name']))
+    return _summarise(assets, snapshot.get('ts'), snapshot.get('new_ids') or [], snapshot.get('pending_cmdb_approvals') or [],
+                      bool(snapshot.get('entra_graph_connected')), connected)
+
+
+def _asset_edges(assets_list):
+    """Unified Asset Graph relationships between the given assets."""
+    ai_hub_id = 'ai:langgraph:soc-orchestrator'
+    has_hub = any(a['id'] == ai_hub_id for a in assets_list)
+    edges = []
+    by_name = {a['name']: a for a in assets_list}
+    for a in assets_list:
+        n = a['name']
+        if n.startswith('pip-') and ('opca-wks-01' in n and 'opca-wks-01' in by_name):
+            edges.append({'from': a['id'], 'to': by_name['opca-wks-01']['id'], 'rel': 'exposes'})
+        elif n.startswith('pip-') and ('opcc-wks-01' in n and 'opcc-wks-01' in by_name):
+            edges.append({'from': a['id'], 'to': by_name['opcc-wks-01']['id'], 'rel': 'exposes'})
+        elif 'nsg' in n.lower() and ('opca-wks-01' in n and 'opca-wks-01' in by_name):
+            edges.append({'from': a['id'], 'to': by_name['opca-wks-01']['id'], 'rel': 'guards'})
+        elif 'nsg' in n.lower() and ('opcc-wks-01' in n and 'opcc-wks-01' in by_name):
+            edges.append({'from': a['id'], 'to': by_name['opcc-wks-01']['id'], 'rel': 'guards'})
+        elif '/AzureMonitorWindowsAgent' in n:
+            host = n.split('/')[0]
+            if host in by_name:
+                edges.append({'from': a['id'], 'to': by_name[host]['id'], 'rel': 'monitors'})
+        elif a['domain'] == 'ai_assets' and '/' in n:
+            parent_ai = n.split('/')[0]
+            if parent_ai in by_name:
+                edges.append({'from': a['id'], 'to': by_name[parent_ai]['id'], 'rel': 'deployed_on'})
+        elif a['domain'] == 'data_assets' and has_hub:
+            edges.append({'from': a['id'], 'to': ai_hub_id, 'rel': 'monitored_by'})
+        elif a['domain'] == 'identities' and a.get('target_scopes'):
+            for sc in a['target_scopes']:
+                if sc in by_name:
+                    edges.append({'from': a['id'], 'to': by_name[sc]['id'], 'rel': 'acts_on'})
+                elif sc == 'subscription' or len(sc) == 36:
+                    # Link subscription-scoped privileged identities to high-impact data/AI resources
+                    if a.get('privilege_tier') == 'privileged':
+                        mine = set(a.get('accounts') or [])
+                        for cr in [x for x in assets_list if x['domain'] in ('data_assets', 'ai_assets')
+                                   and (not mine or not x.get('accounts') or mine & set(x['accounts']))][:3]:
+                            edges.append({'from': a['id'], 'to': cr['id'], 'rel': 'acts_on'})
+    return edges
+
+
+def _summarise(assets_list, now, new_ids, pending_cmdb, entra_connected, connected):
+    """Counts, agent status and relationships for a list of assets."""
+    edges = _asset_edges(assets_list)
+    ids = {a['id'] for a in assets_list}
+    new_ids = [i for i in new_ids if i in ids]
+    unsynced = [a for a in assets_list if not a['cmdb_synced']]
+    shadow_count = sum(1 for a in assets_list if a['shadow'])
+    orphan_count = sum(1 for a in assets_list if a['orphan'])
     total = max(1, len(assets_list))
     synced = sum(1 for a in assets_list if a['cmdb_synced'])
     domain_counts = {d[0]: sum(1 for a in assets_list if a['domain'] == d[0]) for d in ASSET_DOMAINS}
@@ -539,15 +594,16 @@ def run_discovery_cycle(hub, queue_hitl=True):
         },
     ]
 
-    snapshot = {
+    return {
         'ts': now,
         'total_assets': len(assets_list),
         'entra_graph_connected': entra_connected,
         'new_drift_count': len(new_ids),
+        'new_ids': new_ids,
         'shadow_count': shadow_count,
         'orphan_count': orphan_count,
         'unsynced_count': len(unsynced),
-        'visibility_pct': 97 if any(c.connected for c in hub.connectors) else 62,
+        'visibility_pct': 97 if connected else 62,
         'cmdb_accuracy_pct': int(round((synced / total) * 100)) if synced else 100,
         'domains': [{'id': d[0], 'label': d[1], 'desc': d[2], 'count': domain_counts.get(d[0], 0)} for d in ASSET_DOMAINS],
         'methods': [{'id': m[0], 'label': m[1], 'desc': m[2], 'count': method_counts.get(m[0], 0)} for m in DISCOVERY_METHODS],
@@ -561,9 +617,3 @@ def run_discovery_cycle(hub, queue_hitl=True):
             {'framework': 'CIS Control 1 & 2', 'score': 96 if len(assets_list) else 55, 'detail': 'Enterprise hardware & software inventory'},
         ],
     }
-
-    store.mem_set('discovery', 'inventory', assets_list)
-    store.mem_set('discovery', 'snapshot', snapshot)
-    store.event('INFO', 'Asset Discovery Agent', 'discovery.reconciled',
-                f"Reconciled {len(assets_list)} assets across 8 domains ({shadow_count} shadow/unowned, {orphan_count} orphan candidates)")
-    return snapshot
