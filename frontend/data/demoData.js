@@ -32,6 +32,7 @@ export const VIEW_FN = {
   paths: 'predict',
   network: 'predict',
   behaviour: 'predict',
+  identitypaths: 'predict',
   agents: 'govern',
   approvals: 'govern',
   logs: 'govern',
@@ -52,6 +53,7 @@ export const NAV = [
   { id: 'paths', label: 'Knowledge Graph' },
   { id: 'network', label: 'Network defence' },
   { id: 'behaviour', label: 'Identity behaviour' },
+  { id: 'identitypaths', label: 'Identity attack paths' },
   { group: 'Govern' },
   { id: 'agents', label: 'Agents' },
   { id: 'approvals', label: 'Approvals', badge: true },
@@ -403,7 +405,7 @@ export const FLOW_INFO = {
 };
 
 export const LIVE_INFO = {
-  'Identity and Behaviour Agent': { access: 'Read only', can: ['Build a baseline for each user and host from the alerts it sees', 'Report a first-time country, a new address, an unusual hour, or a rule that never fired on that host', 'Pass those departures to triage as evidence', 'Rate the departures together, when the model is on'], cannot: 'Reset, lock or disable an identity.' },
+  'Identity and Behaviour Agent': { access: 'Read only', can: ['Read Azure Activity Log records, Windows logons and, when permitted, Entra sign-ins', 'Keep a baseline per identity and machine: hours, weekdays, addresses, countries, machines and operations', 'Judge every new record before learning it: a new country, a new address, an hour never active, a first visit to a machine', 'Raise an alert for a new country or two departures at once, and rate them with the model when it is on'], cannot: 'Reset, lock or disable an identity. It only reads activity.' },
   'Vulnerability and Exposure Agent': { access: 'Read only', can: ['Match the software inventory against the CISA list of exploited vulnerabilities', 'Read open security groups from a connected cloud account', 'Raise a weakness finding that names the asset', 'Start exposure validation and a patch plan for each one'], cannot: 'Scan or exploit anything itself, or change a resource.' },
   'Threat Intelligence Agent': { access: 'Read only', can: ['Download the CISA catalogue of exploited vulnerabilities every six hours', 'Look up the exploitation probability of a CVE from FIRST.org', 'Tell other agents whether an address was malicious before', 'Flag newly listed vulnerabilities that match what you run, when the model is on'], cannot: 'Send your data to an outside feed.' },
   'Deception sensor': { access: 'Read only', can: ['Keep the register of decoy names', 'Check every alert for a decoy name', 'Mark any alert that touches a decoy as hostile'], cannot: 'Create or place decoys in your systems. You register the names.' },
@@ -414,9 +416,9 @@ export const LIVE_INFO = {
 };
 
 export const FLOW_IO = {
-  'Risk and Correlation Agent': ['Signals from the five lanes', 'One joined finding', 'Policy engine'],
+  'Risk and Correlation Agent': ['Signals from every lane', 'One joined finding', 'Policy engine'],
   'Policy engine': ['Findings and requested actions', 'Allow, ask a person, or refuse', 'The three outcomes'],
-  'Knowledge Base Agent': ['Outcomes, cases and fixes', 'Patterns and updated checks', 'The five lanes'],
+  'Knowledge Base Agent': ['Outcomes, cases and fixes', 'Patterns and updated checks', 'Every lane'],
 };
 
 export const AG_COLS = ['Entry point', 'Foothold', 'Privilege', 'Critical asset'];

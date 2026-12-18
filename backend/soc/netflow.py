@@ -185,6 +185,9 @@ class NetworkMonitor:
                 self._prune()
         for a in out:
             self._raise(a)
+        prev = getattr(self.hub, 'prevent', None)
+        if prev is not None and getattr(prev, 'live_only', False):
+            prev.live_flow(rec)
         return out
 
     def observe_many(self, flows, live=True):

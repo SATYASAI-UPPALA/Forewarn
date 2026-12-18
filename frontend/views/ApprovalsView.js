@@ -2,10 +2,13 @@ import { html } from '../lib/html.js';
 import { cap, lt, words } from '../lib/format.js';
 import { EmptyState, Panel } from '../components/Common.js';
 
-export function ApprovalsView({ isLive, liveData, demoState, onDecideApproval, onOpenCase }) {
+export function ApprovalsView({ isLive, liveData, demoState, onDecideApproval, onUndoAction, onOpenCase }) {
   if (isLive) {
     if (!liveData) return html`<${Panel}><${EmptyState} text="Waiting for backend telemetry..." /></${Panel}>`;
     const d = liveData;
+    // a live disable can be undone until a later enable of the same account has succeeded
+    const canUndo = (a) => a.action === 'disable_account' && a.mode === 'live' &&
+      !d.actions.some((b) => b.action === 'enable_account' && b.target === a.target && b.result === 'done' && b.ts > a.ts);
     const pend = d.approvals.filter((a) => a.status === 'pending');
     const past = d.approvals.filter((a) => a.status !== 'pending');
 
@@ -55,6 +58,10 @@ export function ApprovalsView({ isLive, liveData, demoState, onDecideApproval, o
                                 <span className=${a.result === 'failed' ? 'warn' : a.mode === 'dry-run' ? '' : 'ok'}>
                                   ${a.mode === 'dry-run' ? 'Dry run, nothing changed' : words(cap(a.result))}
                                 </span>
+                                ${a.mode !== 'dry-run' && a.detail ? html`<div><small>${a.detail}</small></div>` : ''}
+                                ${canUndo(a) && onUndoAction
+                                  ? html`<button className="btn btn-ghost btn-sm" style=${{ marginTop: '6px' }} onClick=${() => onUndoAction(a.id, a.target)}>Undo: re-enable account</button>`
+                                  : ''}
                               </td>
                               <td className="num">
                                 ${a.case_id ? html`<a href="#console" onClick=${(e) => { e.preventDefault(); onOpenCase(a.case_id); }}>${a.case_id}</a>` : ''}

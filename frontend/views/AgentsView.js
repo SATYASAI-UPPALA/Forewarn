@@ -101,6 +101,17 @@ function LiveAgentMesh({ orchestrator, longLived, selected, onSelect }) {
   `;
 }
 
+// Short-lived agents finish in seconds, so between polls the honest "now" is usually 0: say what ran last instead.
+function idleRunsFoot(sl) {
+  const last = (sl.recent || [])[0];
+  if (!last) return 'None has run yet';
+  const s = Math.max(0, Date.now() / 1000 - (last.ts_end || last.ts_start));
+  const ago = s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  const took = last.ts_end ? ` (took ${(last.ts_end - last.ts_start).toFixed(1)} s)` : '';
+  const hour = typeof sl.last_hour === 'number' ? ` · ${sl.last_hour} in the last hour` : '';
+  return `Last: ${last.agent}, ${ago}${took}${hour}`;
+}
+
 export function AgentsView({ isLive, liveData, demoState, onOpenCase, onRunScenario, onRunProactive }) {
   const [agentSel, setAgentSel] = useState(null);
 
@@ -142,7 +153,7 @@ export function AgentsView({ isLive, liveData, demoState, onOpenCase, onRunScena
             label="Running now"
             value=${sl.active.length}
             tone=${sl.active.length ? 'tone-blue' : ''}
-            foot=${sl.active.map((r) => r.agent).join(', ') || 'No short-lived agent is running'}
+            foot=${sl.active.length ? sl.active.map((r) => r.agent).join(', ') : idleRunsFoot(sl)}
           />
         </div>
 

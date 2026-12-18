@@ -312,7 +312,7 @@ function LiveBehaviour({ client }) {
       <div className="kpis" style=${{ marginTop: '16px' }}>
         <${KpiCard} label="People baselined" value=${people.length} foot=${`and ${plural(ids.length - people.length, 'service identity', 'service identities')}`} />
         <${KpiCard} label="Ready to judge" value=${ready} unit=${`/ ${ids.length}`} foot=${`Each needs ${need} records first`} />
-        <${KpiCard} label="Records learned" value=${learned.toLocaleString()} foot=${`Last 14 days · read ${ago(data.last_tick)}`} />
+        <${KpiCard} label="Records learned" value=${learned.toLocaleString()} foot=${`Last 90 days · read ${ago(data.last_tick)}`} />
         <${KpiCard} label="Machines baselined" value=${data.machines.length} foot=${data.machines.length ? `${data.machines.filter((m) => m.ready).length} ready` : 'No sign-ins to machines yet'} />
         <${KpiCard} label="Outside baseline (24 h)" value=${deps24} tone=${deps24 ? 'tone-orange' : ''} foot=${`${data.departures.length} kept in total`} />
       </div>

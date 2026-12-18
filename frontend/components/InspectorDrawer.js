@@ -239,12 +239,17 @@ export function InspectorDrawer({
   };
 
   const renderAgent = (name) => {
-    const a = FLOW_INFO[name];
-    if (!a) return null;
+    const laneObj = ((flowModel && flowModel.lanes) || []).find((l) => l.key === name);
+    let a = FLOW_INFO[name];
+    if (!a) {
+      // A live lane with no scripted description: describe it from the backend
+      if (!laneObj) return null;
+      a = { tone: laneObj.tone, ic: laneObj.ic, lane: laneObj.cap, does: laneObj.does || '', can: laneObj.can || [], cannot: laneObj.cannot || '', access: laneObj.access || 'Read only', tools: [] };
+    }
     const live = isLive && liveData;
-    const disp = live ? LIVE_NAME[name] || name : name;
+    const disp = live ? (laneObj && laneObj.name) || LIVE_NAME[name] || name : name;
     const comp = live ? disp : a.logAs || name;
-    const L = live ? LIVE_INFO[name] : a;
+    const L = live ? LIVE_INFO[name] || a : a;
     const be = live ? (liveData.agents.long_lived || []).find((x) => x.name === disp) : null;
     const st = live ? null : demoState.agentStatus[comp];
 
@@ -256,7 +261,7 @@ export function InspectorDrawer({
 
     const isKb = name === 'Knowledge Base Agent';
     const lessons = isKb ? flowModel.lessons : [];
-    const active = name === 'Policy engine' ? flowModel.pol : isKb && !live ? lessons.length > 0 : live ? !!(be && be.last_ts) : !!st;
+    const active = name === 'Policy engine' ? flowModel.pol : isKb && !live ? lessons.length > 0 : live ? (laneObj ? laneObj.on : !!(be && be.last_ts)) : !!st;
     const last = live
       ? be && be.last_ts
         ? lt(be.last_ts)
@@ -272,7 +277,11 @@ export function InspectorDrawer({
       : 'Not yet';
 
     const lane = FLOW_LANES.find((l) => l[5] === name);
-    const io = lane ? [lane[3], lane[7], flowModel.fname('Risk and Correlation Agent')] : FLOW_IO[name];
+    const io = laneObj
+      ? [laneObj.src, laneObj.out, flowModel.fname('Risk and Correlation Agent')]
+      : lane
+        ? [lane[3], lane[7], flowModel.fname('Risk and Correlation Agent')]
+        : FLOW_IO[name];
 
     const renderEv = (l, idx) => html`
       <li key=${idx}>

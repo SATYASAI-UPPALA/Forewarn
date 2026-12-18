@@ -178,6 +178,10 @@ export class SocApiClient {
     });
   }
 
+  undoAction(id) {
+    return this.post('/api/actions/' + encodeURIComponent(id) + '/undo', { by: 'Console analyst' });
+  }
+
   closeCase(id, verdict) {
     return this.post('/api/cases/' + encodeURIComponent(id) + '/close', {
       verdict,

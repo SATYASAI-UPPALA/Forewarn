@@ -2664,3 +2664,82 @@ html[data-theme="light"] .term-box { background: #0F172A; }
 .bh-two > div, .bh-three > div { min-width: 0; }
 .bh-wrap { overflow-wrap: anywhere; }
 .bh-three .nf-bars { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- Agent flow: live lanes ---------- */
+.af-cap > span:last-child { min-width: 0; }
+.af-demo { display: inline-block; margin-top: 3px; font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--muted); padding: 1px 7px; border-radius: 99px; border: 1px dashed var(--line-2); white-space: nowrap; }
+.af-act { display: -webkit-box !important; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; color: var(--dim) !important; font-size: 11px !important; }
+.af-hot b { color: currentColor; }
+.af-lane.err { border-color: color-mix(in srgb, var(--s-confirmed) 55%, transparent); }
+.af-live .af-lane { min-height: 58px; padding: 8px 11px; }
+
+/* ---------- Identity attack paths ---------- */
+.ap-gap { margin-top: 16px; }
+.ap-sources { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ap-sources > div { min-width: 0; }
+.ap-how { margin: 12px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.ap-how i { font-style: normal; color: var(--dim); padding: 0 2px; }
+
+.ap-matrix-wrap { overflow-x: auto; }
+.ap-matrix { border-collapse: separate; border-spacing: 3px; font-size: 12px; min-width: 100%; }
+.ap-matrix thead th { vertical-align: bottom; height: 118px; padding: 0 0 4px; font-weight: 500; }
+.ap-matrix thead th button { writing-mode: vertical-rl; transform: rotate(180deg); background: none; border: 0; color: var(--muted); font: 500 11.5px var(--ui); cursor: pointer; padding: 2px; max-height: 112px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-matrix thead th.on button, .ap-matrix thead th button:hover { color: var(--strong); }
+.ap-corner { text-align: left; vertical-align: bottom; }
+.ap-corner span { font-size: 11px; color: var(--dim); font-weight: 500; }
+.ap-matrix tbody th { text-align: left; padding: 0; min-width: 220px; max-width: 280px; }
+.ap-matrix tbody th button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 5px 8px; cursor: pointer; color: var(--text); font: inherit; }
+.ap-matrix tbody th button:hover, .ap-matrix tbody th.on button { background: var(--panel-3); }
+.ap-matrix tbody th b { display: block; font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-matrix tbody th small { display: block; color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-matrix td { padding: 0; width: 44px; height: 34px; }
+.ap-cell { width: 100%; height: 100%; min-width: 40px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--sev) 55%, transparent);
+  background: color-mix(in srgb, var(--sev) 22%, var(--panel-2)); color: var(--strong); font: 600 12px var(--mono); cursor: pointer; }
+.ap-cell.sev-critical { background: color-mix(in srgb, var(--sev) 42%, var(--panel-2)); }
+.ap-cell:hover, .ap-cell:focus-visible { outline: 2px solid var(--sev); outline-offset: 1px; }
+.ap-none { display: block; width: 100%; height: 100%; border-radius: 7px; background: var(--panel-2); border: 1px dashed var(--line); }
+.ap-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 10px 0 0; font-size: 11.5px; color: var(--muted); text-transform: capitalize; }
+.ap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ap-legend-note { text-transform: none; color: var(--dim); }
+
+.ap-filters { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ap-clear { border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); border-radius: 99px; padding: 3px 10px; font: 500 12px var(--ui); cursor: pointer; }
+.ap-list { display: grid; gap: 12px; }
+.ap-card { border: 1px solid var(--line); border-left: 3px solid var(--sev); border-radius: 12px; padding: 12px 14px; background: var(--panel-2); }
+.ap-card header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ap-score { font-size: 20px; font-weight: 700; color: var(--sev); min-width: 34px; }
+.ap-dir { font-size: 12px; color: var(--muted); }
+.ap-more { margin-left: auto; border: 0; background: none; color: var(--blue); font: 500 12px var(--ui); cursor: pointer; padding: 2px 4px; }
+.ap-chain { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1.25fr) 18px minmax(0, 1.25fr); align-items: stretch; }
+.ap-step { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--panel); display: flex; flex-direction: column; gap: 3px; }
+.ap-step-k { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+.ap-step b { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ap-step small { font-size: 11.5px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.ap-identity { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); }
+.ap-weakness { border-color: color-mix(in srgb, var(--sev) 45%, var(--line)); }
+.ap-impact { border-color: color-mix(in srgb, var(--sev) 30%, var(--line)); background: color-mix(in srgb, var(--sev) 7%, var(--panel)); }
+.ap-arrow { align-self: center; justify-self: center; width: 12px; height: 2px; background: var(--line-2); position: relative; }
+.ap-arrow::after { content: ""; position: absolute; right: -2px; top: -4px; border: 5px solid transparent; border-left-color: var(--line-2); border-right: 0; }
+.ap-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.ap-flag { font-style: normal; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--muted); }
+.ap-flag.f-dormant, .ap-flag.f-departures { color: var(--s-suspected); border-color: color-mix(in srgb, var(--s-suspected) 45%, transparent); }
+.ap-flag.f-kev, .ap-flag.f-probed { color: var(--s-confirmed); border-color: color-mix(in srgb, var(--s-confirmed) 45%, transparent); }
+.ap-flag.f-public { color: var(--s-anomaly); border-color: color-mix(in srgb, var(--s-anomaly) 45%, transparent); }
+.ap-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.ap-detail h4 { margin: 0 0 6px; font-size: 12px; color: var(--strong); }
+.ap-detail ul, .ap-detail ol { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.ap-detail ol li.first { color: var(--text); font-weight: 600; }
+.ap-showmore { margin-top: 12px; }
+.ap-dormant { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.ap-dorm { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--panel-2); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap-dorm b { font-size: 12.5px; }
+.ap-dorm code { font: 11px var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+.ap-dorm small { font-size: 11.5px; color: var(--s-suspected); }
+@media (max-width: 1100px) {
+  .ap-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-chain { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ap-arrow { width: 2px; height: 14px; margin: 2px 0; }
+  .ap-arrow::after { right: -4px; top: auto; bottom: -3px; border: 5px solid transparent; border-top-color: var(--line-2); border-bottom: 0; }
+  .ap-detail { grid-template-columns: minmax(0, 1fr); }
+}
+.ap-stale { margin: 0 0 12px; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; color: var(--s-suspected); border: 1px solid color-mix(in srgb, var(--s-suspected) 40%, transparent); background: color-mix(in srgb, var(--s-suspected) 8%, var(--panel)); }

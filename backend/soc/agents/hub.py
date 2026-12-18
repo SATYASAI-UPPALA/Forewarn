@@ -46,6 +46,8 @@ class LangGraphOrchestrator:
 
         self.policy, self.gateway, self.llm = Policy(cfg, self.store), Gateway(cfg, self.store), LLM(cfg, self.store)
         self.connectors = [AWSConnector(cfg, self.store), AzureConnector(cfg, self.store)]
+        from .. import identity_response
+        identity_response.register(self)
         self.agents = {
             'fp': L.FalsePositiveAgent(self),
             'corr': L.CorrelationAgent(self),
@@ -112,6 +114,7 @@ class LangGraphOrchestrator:
         )
         for r in self.store.q("SELECT id FROM alerts WHERE status='new' ORDER BY ts"):
             self.q.put(('alert', r['id']))
+        self._recover_approved()
         threading.Thread(target=self._work, daemon=True, name='lg-hub').start()
         threading.Thread(target=self._schedule, daemon=True, name='lg-scheduler').start()
 
@@ -355,7 +358,29 @@ class LangGraphOrchestrator:
             raise ValueError(f"Approval is already {p['status']}")
         self.store.update('approvals', apr_id, status='approved' if approve else 'declined', decided_by=by, decided_ts=time.time())
         self.store.event('INFO' if approve else 'WARN', by, 'approval.' + ('approved' if approve else 'declined'), f"{apr_id}: {p['action']} on {p['target']}", p['case_id'])
-        self.q.put(('approved', apr_id))
+        if self._standalone(p):
+            # nothing to resume: carry the decision out now, not behind the alerts waiting in the queue
+            threading.Thread(target=self._resume_now, args=(apr_id,), daemon=True, name='approved-' + apr_id).start()
+        else:
+            self.q.put(('approved', apr_id))
+
+    @staticmethod
+    def _standalone(p):
+        """An approval raised outside a case or a finding thread (a proactive agent asked for it)."""
+        return not p.get('case_id') and p.get('action') not in ('apply_patch', 'cmdb_reconcile')
+
+    def _resume_now(self, apr_id):
+        try:
+            self._resume_approved(apr_id)
+        except Exception as e:
+            self.store.event('ALERT', self.name, 'hub.error', f'approved {apr_id}: {type(e).__name__}: {e}')
+
+    def _recover_approved(self):
+        """After a restart: carry out standalone approvals a person approved in the last six hours that never ran."""
+        for p in self.store.q("SELECT * FROM approvals WHERE status='approved' AND decided_ts>? ORDER BY decided_ts", (time.time() - 6 * 3600,)):
+            if self._standalone(p) and not self.store.one('SELECT id FROM actions WHERE action=? AND target=? AND ts>=?', (p['action'], p['target'], p['decided_ts'])):
+                self.store.event('NOTICE', self.name, 'approval.recovered', f"{p['id']}: {p['action']} on {p['target']} was approved by {p['decided_by']} but had not run; running it now")
+                threading.Thread(target=self._resume_now, args=(p['id'],), daemon=True, name='approved-' + p['id']).start()
 
     def _resume_approved(self, apr_id):
         p = self.store.one('SELECT * FROM approvals WHERE id=?', (apr_id,))
@@ -445,7 +470,7 @@ class LangGraphOrchestrator:
         return dict(
             name=self.name,
             engine='langgraph',
-            role='LangGraph hub orchestrating 12 long-lived stateful agents and 9 short-lived specialist types with parallel Send() fan-out and interrupt() approval gates.',
+            role=f'LangGraph hub orchestrating {len(self.agents)} long-lived stateful agents and short-lived specialists with parallel Send() fan-out and interrupt() approval gates.',
             lifetime='permanent',
             status='working' if self.current else 'idle',
             current=self.current,

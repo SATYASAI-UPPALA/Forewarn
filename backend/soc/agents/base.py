@@ -79,7 +79,8 @@ class LongLived:
     def info(self):
         return dict(name=self.name, role=self.role, lifetime='long-lived', mode=self.mode, status=self.status,
                     last_action=self.last_action, last_ts=self.last_ts, ticks=self.ticks, calls=self.calls,
-                    interval_seconds=self.interval, error=self.error)
+                    interval_seconds=self.interval, error=self.error,
+                    estate=getattr(self, 'estate', None), source=getattr(self, 'source', None))
 
 
 class ShortLived:

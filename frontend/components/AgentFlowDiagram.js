@@ -1,12 +1,22 @@
 import { html, useState } from '../lib/html.js';
 import { Icon } from '../lib/icons.js';
 import { FLOW_LANES, LIVE_NAME } from '../data/demoData.js';
+import { LIVE_LENSES, liveLanes } from '../data/liveLanes.js';
 import { lt } from '../lib/format.js';
+
+// The five scripted lanes of the demo tenants, as lane objects
+function demoLanes(st) {
+  return FLOW_LANES.map((l) => ({
+    key: l[5], name: l[5], cap: l[0], tone: l[1], ic: l[2], src: l[3], srcSub: l[4], does: l[6],
+    out: l[7], outSub: l[8], learn: l[9], on: !!st(l[5]), status: st(l[5]) ? `Last acted ${st(l[5])}` : 'Standing by',
+  }));
+}
 
 export function buildFlowModel({ isLive, liveData, demoState, demoPaused }) {
   const fname = (n) => (isLive ? LIVE_NAME[n] || n : n);
 
   if (!isLive || !liveData) {
+    const st = (n) => (demoState.agentStatus[n] || {}).t || '';
     const open = demoState.findings.filter((f) => f.state !== 'resolved');
     const resolved = demoState.findings.filter((f) => f.state === 'resolved').length;
     const predictive = demoState.findings.filter((f) => f.state === 'predictive').length;
@@ -24,7 +34,10 @@ export function buildFlowModel({ isLive, liveData, demoState, demoPaused }) {
 
     return {
       fname,
-      st: (n) => (demoState.agentStatus[n] || {}).t || '',
+      live: false,
+      lanes: demoLanes(st),
+      lenses: FLOW_LENSES,
+      st,
       logsFor,
       corrN: open.length,
       corrLabel: 'open findings',
@@ -50,8 +63,18 @@ export function buildFlowModel({ isLive, liveData, demoState, demoPaused }) {
   const pend = (d.approvals || []).filter((a) => a.status === 'pending').length;
   const weak = (d.findings || []).filter((f) => ['vulnerability', 'vulnerability-review', 'exposure'].includes(f.kind)).length;
 
+  const lanes = liveLanes(d);
+  const lenses = LIVE_LENSES.map((l) => ({
+    ...l,
+    label: l.id === 'all' ? `All ${lanes.length} lanes` : l.label,
+    lanes: l.id === 'all' ? null : new Set(lanes.filter((x) => x.lens === l.id).map((x) => x.key)),
+  })).filter((l) => !l.lanes || l.lanes.size);
+
   return {
     fname,
+    live: true,
+    lanes,
+    lenses,
     st: (n) => {
       const a = ag(n);
       return a && a.last_ts ? lt(a.last_ts) : '';
@@ -126,10 +149,12 @@ const FLOW_LENSES = [
 
 export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
   const [lensId, setLensId] = useState('all');
-  const lens = FLOW_LENSES.find((x) => x.id === lensId) || FLOW_LENSES[0];
-  const lanes = FLOW_LANES;
-  const on = lanes.map((l) => model.st(l[5]));
-  const focused = lanes.map((l) => !lens.lanes || lens.lanes.has(l[5]));
+  const lensList = model.lenses || FLOW_LENSES;
+  const lens = lensList.find((x) => x.id === lensId) || lensList[0];
+  const lanes = model.lanes;
+  const on = lanes.map((l) => l.on);
+  const focused = lanes.map((l) => !lens.lanes || lens.lanes.has(l.key));
+  const ys = lanes.map((_, i) => ((i + 0.5) / lanes.length) * 100);
   const corr = model.st('Risk and Correlation Agent');
   const pol = model.pol;
   const [resolved, early, cases] = model.outs;
@@ -151,7 +176,7 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
     <div className="flowwrap">
       <div className="af-lensbar">
         <div className="af-lenses" role="group" aria-label="Spotlight proactive workflow path">
-          ${FLOW_LENSES.map(
+          ${lensList.map(
             (l) => html`
               <button
                 key=${l.id}
@@ -190,48 +215,52 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
         </div>
 
         <div className="af-body">
-          <div className="af-lanes">
+          <div className=${`af-lanes ${model.live ? 'af-live' : ''}`} style=${{ gridTemplateRows: `repeat(${lanes.length}, 1fr)` }}>
             ${lanes.map((l, i) => {
               const st = on[i];
               const isFocus = focused[i];
-              const agentName = l[5];
+              const agentName = l.key;
               const isSel = selectedAgent === agentName;
               const isVirtualOn = st || (lens.id !== 'all' && isFocus);
               return html`
-                <div key=${agentName} className=${`af-lane tone-${l[1]} ${isVirtualOn ? 'on' : ''} ${!isFocus ? 'dim' : ''}`}>
+                <div key=${agentName} className=${`af-lane tone-${l.tone} ${isVirtualOn ? 'on' : ''} ${!isFocus ? 'dim' : ''} ${l.error ? 'err' : ''}`}>
                   <div className="af-cap">
-                    <span className="af-badge"><${Icon} name=${l[2]} /></span>
-                    <b>${l[0]}</b>
+                    <span className="af-badge"><${Icon} name=${l.ic} /></span>
+                    <span>
+                      <b>${l.cap}</b>
+                      ${l.demo ? html`<em className="af-demo" title="Part of this lane's data does not come from your cloud tenant">${l.demo}</em>` : null}
+                    </span>
                   </div>
-                  <div className="af-cell" title=${l[4]}>
-                    <b>${l[3]}</b>
-                    <small className="af-subsrc">${l[4]}</small>
+                  <div className="af-cell" title=${l.srcSub}>
+                    <b>${l.src}</b>
+                    <small className="af-subsrc">${l.srcSub}</small>
                   </div>
                   <i className="af-arr"></i>
                   <div
                     className=${`af-cell af-agent ${isSel ? 'sel' : ''}`}
-                    title=${l[6]}
+                    title=${l.lastAction || l.does}
                     tabIndex="0"
                     role="button"
-                    aria-label=${`${agentName}: inspect logs and capabilities`}
+                    aria-label=${`${l.name}: inspect logs and capabilities`}
                     onClick=${() => onSelectAgent(agentName)}
                     onKeyDown=${handleKey(agentName)}
                   >
-                    <b><span className="af-dot"></span>${model.fname(agentName)}</b>
-                    <small>${st ? `Last acted ${st}` : 'Standing by'}</small>
+                    <b><span className="af-dot"></span>${l.name}</b>
+                    <small>${l.error ? html`<span className="warn">Error</span>` : l.status}</small>
+                    ${model.live && (l.error || l.lastAction) ? html`<small className="af-act">${l.error || l.lastAction}</small>` : null}
                     ${logBadge(agentName)}
                   </div>
                   <i className="af-arr"></i>
-                  <div className="af-cell">
-                    <b>${l[7]}</b>
-                    <small>${l[8]}</small>
+                  <div className=${`af-cell ${l.hot ? 'af-hot' : ''}`} title=${l.outSub}>
+                    <b>${l.out}</b>
+                    <small>${l.outSub}</small>
                   </div>
                 </div>
               `;
             })}
           </div>
 
-          <${FlowCurves} ys=${[10, 30, 50, 70, 90]} into=${true} flags=${lanes.map((l, i) => ((on[i] || (lens.id !== 'all' && focused[i])) && focused[i] ? l[1] : ''))} />
+          <${FlowCurves} ys=${ys} into=${true} flags=${lanes.map((l, i) => ((on[i] || (lens.id !== 'all' && focused[i])) && focused[i] ? l.tone : ''))} />
 
           <div
             className=${`af-hub ${corr ? 'on' : ''} ${selectedAgent === 'Risk and Correlation Agent' ? 'sel' : ''}`}
@@ -312,7 +341,7 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
             <span className="af-badge"><${Icon} name="kb" /></span>
             <div>
               <b><span className="af-dot"></span>Knowledge Base Agent</b>
-              <small>Learns every new attack and every fix that worked, then teaches the five lanes above.</small>
+              <small>Learns every new attack and every fix that worked, then teaches the ${lanes.length} lanes above.</small>
               ${logBadge('Knowledge Base Agent')}
             </div>
             <div className="af-kbn">
@@ -326,7 +355,7 @@ export function AgentFlowDiagram({ model, selectedAgent, onSelectAgent }) {
             </div>
             <div className="af-push">
               Updates
-              ${lanes.map((l) => html`<i key=${l[9]} className=${`tone-${l[1]}`}>${l[9]}</i>`)}
+              ${lanes.map((l) => html`<i key=${l.key} className=${`tone-${l.tone}`}>${l.learn}</i>`)}
             </div>
           </div>
 

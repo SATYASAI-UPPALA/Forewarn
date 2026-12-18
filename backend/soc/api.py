@@ -174,6 +174,8 @@ def make_handler(hub):
                     return self.send(200, dict(
                         autonomy=hub.policy.autonomy,
                         execute=bool(hub.cfg.get('execute')),
+                        live_actions=sorted(a for a in hub.gateway.handlers if hub.gateway.is_live(a)),
+                        protected_identities=hub.cfg.get('protected_identities', []),
                         min_confidence_for_auto=hub.cfg.get('min_confidence_for_auto', 0.7),
                         max_auto_actions_per_hour=hub.cfg.get('max_auto_actions_per_hour', 20),
                         critical_assets=hub.cfg.get('critical_assets', []),
@@ -190,6 +192,7 @@ def make_handler(hub):
                         short_lived=dict(
                             types=[dict(name=t.name, role=t.role, mode=t.mode, time_limit_seconds=t.ttl) for t in SHORT_TYPES],
                             active=list(hub.active.values()),
+                            last_hour=store.one('SELECT COUNT(*) n FROM runs WHERE ts_start>?', (time.time() - 3600,))['n'],
                             recent=store.q('SELECT * FROM runs ORDER BY ts_start DESC LIMIT ?', (limit,)),
                         ),
                     ))
@@ -237,6 +240,15 @@ def make_handler(hub):
                 if p == '/api/network':
                     mon = getattr(hub, 'netmon', None)
                     return self.send(200, mon.state()) if mon else self.send(503, {'error': 'Network monitor is not running'})
+                if p == '/api/identity-paths':
+                    ap = hub.agents.get('paths')
+                    if ap is None or not hasattr(ap, 'identity_paths_tick'):
+                        return self.send(503, {'error': 'Attack Path Agent is not running'})
+                    cur = ap.identity_paths
+                    if cur is None or time.time() - cur['generated'] > 120 or qs.get('refresh'):
+                        ap.identity_paths_tick()          # also keeps the findings in step with the paths
+                        cur = ap.identity_paths
+                    return self.send(200, cur or {'paths': [], 'identities': [], 'assets': [], 'counts': {}, 'error': ap.error})
                 if p == '/api/behaviour':
                     beh = hub.agents.get('behaviour')
                     return self.send(200, beh.state()) if beh and hasattr(beh, 'state') else self.send(503, {'error': 'Identity and Behaviour Agent is not running'})
@@ -335,6 +347,16 @@ def make_handler(hub):
                         return self.send(404, {'error': 'No such approval'})
                     hub.decide_approval(m[1], body['decision'] == 'approve', by)
                     return self.send(202, {'ok': True})
+                m = re.fullmatch(r'/api/actions/([\w-]+)/undo', p)
+                if m:
+                    from . import identity_response
+                    try:
+                        row = identity_response.undo(hub, m[1], by)
+                    except KeyError as e:
+                        return self.send(404, {'error': str(e).strip("'")})
+                    except ValueError as e:
+                        return self.send(400, {'error': str(e)})
+                    return self.send(200 if row['result'] == 'done' else 502, row)
                 m = re.fullmatch(r'/api/cases/([\w-]+)/close', p)
                 if m:
                     if body.get('verdict') not in ('true_positive', 'benign', 'false_positive'):

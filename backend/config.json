@@ -7,6 +7,11 @@
 
   "autonomy": true,
   "execute": false,
+  "live_actions": ["disable_account", "enable_account"],
+  "protected_identities": [
+    "admin@example.onmicrosoft.com",
+    "admin@example.com"
+  ],
   "min_confidence_for_auto": 0.7,
   "max_auto_actions_per_hour": 20,
   "max_short_lived": 8,

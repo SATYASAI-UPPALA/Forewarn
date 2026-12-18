@@ -8,8 +8,11 @@
   Runtime Guard            watches the protected application; on compromise the app is stopped at once
   Recovery                 restores the app from a clean image and restarts it inside a 15-minute SLA
 
-All names, addresses and accounts here are fictional demo data, except what the Asset Discovery
-Agent reads from this machine (its host name and listening ports).
+With a cloud account connected (or preventive.demo_estate set to "off") the demo estate is not loaded at all:
+discovery reads Azure and this host, prediction reads real identity departures and live VNet flows, and the
+vulnerability scanner checks each real Windows build against Microsoft's security updates (winvuln.py).
+With no cloud account, the names, addresses and accounts here are fictional demo data (estate.py), except
+what the Asset Discovery Agent reads from this machine (its host name and listening ports).
 """
 import hashlib
 import json
@@ -40,6 +43,10 @@ SHELL_EXT = ('.php', '.jsp', '.jspx', '.aspx', '.asp', '.sh', '.ps1', '.py', '.c
 # web-shell markers, assembled at runtime so this source file is not itself mistaken for one
 SHELL_MARKS = tuple(bytes(x, 'ascii') for x in ('<' + '?php', 'ev' + 'al(', 'sys' + 'tem(', 'cmd' + '.exe', '/bin' + '/sh', 'base64' + '_decode'))
 DEMO_PAYLOAD = bytes('<' + '?php echo "demo-shell"; ?' + '>', 'ascii')   # inert marker text; the demo app never executes uploads
+
+
+def v_owner(inv):
+    return inv.get('owner')
 
 
 # ------------------------------------------------------------------ long-lived agents (shown in the roster)
@@ -395,6 +402,84 @@ class PreventiveSOC:
         g['microsegment'] = self._h_segment
         g['deploy_decoy'] = self._h_decoy
         g['apply_virtual_patch'] = self._h_vpatch
+        self.live_only = self._decide_live_only()
+        self._msrc_cache = None
+        self._net_seen = 0
+        if self.live_only:
+            self.vscan_agent.interval = 3600
+        for ag, est, src in ((self.disc_agent, 'live', 'Azure Resource Manager, Azure RBAC and this host (netstat)'),
+                             (self.pred_agent, 'live', 'Real identity departures and live VNet flows in the behaviour graph'),
+                             (self.vscan_agent, 'live', 'Windows build of each Azure VM and this host, against Microsoft security updates'),
+                             (self.net_agent, 'live', 'Azure VNet flow logs'),
+                             (self.guard_agent, 'local', 'Files and requests of the protected app running on this host')) if self.live_only else \
+                ((self.disc_agent, 'mixed', 'Demo estate sources, plus Azure and this host'), (self.pred_agent, 'demo', 'Simulated demo identities and flows'),
+                 (self.vscan_agent, 'demo', 'Demo estate software inventory'), (self.net_agent, 'mixed', 'Simulated demo flows, plus Azure VNet flow logs'),
+                 (self.guard_agent, 'local', 'Files and requests of the protected app running on this host')):
+            ag.estate, ag.source = est, src
+
+    def _decide_live_only(self):
+        """The demo estate loads only with no cloud account connected, unless config says otherwise (preventive.demo_estate: on, off or auto)."""
+        m = str(self.cfg.get('demo_estate', 'auto')).lower()
+        if m in ('on', 'true', '1', 'yes'):
+            return False
+        if m in ('off', 'false', '0', 'no'):
+            return True
+        # A configured account counts even if its first call failed: a network blip must not bring the demo estate back
+        az = self.hub.cfg.get('azure', {}) or {}
+        return any(c.connected for c in getattr(self.hub, 'connectors', [])) or bool(az.get('enabled') and az.get('subscription_id'))
+
+    def _purge_demo(self):
+        """Live mode: drop what earlier demo runs stored (graph nodes, their profiles and signals, findings on them, demo decoys)."""
+        from .estate import FLOWS as _F
+        envs = {'VPN', 'Public URL', 'CSP Office', 'BEH (AWS)', 'CHAOS GAME DAY (AWS)', 'UPG (Azure)', 'DevOps MCP', 'Identities', 'Unknown'}
+        demo = set(ASSETS) | set(USERS) | {'old-ftp-01', 'r.iyer', ATTACKER_IP, EXT_ATTACKER, WEB_ATTACKER, '198.51.100.91', 'LT-UNKNOWN-7731', 'payments-api'}
+        demo |= {r['ip'] for r in USERS.values() if r.get('ip')} | {x for f in _F for x in f[:2]}
+        demo |= {a['ip'] for a in ASSETS.values() if a.get('ip')}
+        with self.kg.lock:
+            g = self.kg.g
+            for n, d in list(g.nodes(data=True)):
+                if d.get('env') in envs or n.startswith(('unknown-', 'dept:', 'dev:')) or (d.get('decoy') and n.split('-replica-decoy')[0] in demo):
+                    demo.add(n)
+            gone = [n for n in demo if n in g]
+            g.remove_nodes_from(gone)
+            while True:                                   # addresses, countries and targets left with no link to anything real
+                orphans = [n for n, d in g.nodes(data=True) if not d.get('env') and g.degree(n) == 0]
+                if not orphans:
+                    break
+                g.remove_nodes_from(orphans)
+                gone += orphans
+            for n in set(gone) | demo:
+                self.kg.profiles.pop(n, None)
+                self.kg.profiles.pop('flow:' + n, None)
+                self.kg.signals.pop(n, None)
+            self.kg.version += 1
+        if gone:
+            with self.store.lock:
+                for i in range(0, len(gone), 400):
+                    part = gone[i:i + 400]
+                    q = ','.join('?' * len(part))
+                    self.store.db.execute(f'DELETE FROM kg_nodes WHERE id IN ({q})', part)
+                    self.store.db.execute(f'DELETE FROM kg_edges WHERE src IN ({q}) OR dst IN ({q})', part + part)
+                self.store.db.commit()
+            self.kg.save()
+        closed = 0
+        for f in self.store.q("SELECT id, key, entities FROM findings WHERE status='open'"):
+            raw = f['entities']
+            try:
+                raw = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+            except ValueError:
+                raw = None
+            ents = set(str(v) for v in (raw or {}).values() if v) if isinstance(raw, dict) else set()
+            if ents & demo or f['key'].startswith(('shadow:', 'unknown:')) or any(f['key'].startswith(f'vuln:{x}:') for x in ASSETS):
+                self.store.x("UPDATE findings SET status='closed' WHERE id=?", (f['id'],))
+                closed += 1
+        dec = self.hub.agents.get('deception')
+        if dec:
+            keep = [d for d in dec.mem('decoys', []) if d.split('-replica-decoy')[0] not in demo]
+            dec.remember('decoys', keep)
+        if gone or closed:
+            self.store.event('INFO', 'SOC Orchestrator', 'preventive.demo_cleared',
+                             f'Live mode: removed {len(gone)} demo-estate graph nodes and closed {closed} findings that were about the demo estate')
 
     # ---------------------------------------------------------- gateway handlers (live actions inside the demo estate)
     def _mark(self, node, attr, text):
@@ -449,11 +534,15 @@ class PreventiveSOC:
     # ---------------------------------------------------------- lifecycle
     def start(self):
         self.app.start(clean=True)
-        self.kg.upsert_node('payments-api', 'app', status='up')
+        if self.live_only:
+            self._purge_demo()
+        else:
+            self.kg.upsert_node('payments-api', 'app', status='up')
         for t, fn in (('discovery', self._discovery_loop), ('predict', self._predict_loop), ('guard', self._guard_loop), ('traffic', self._traffic_loop),
                       ('vscan', self._vuln_loop)):
             threading.Thread(target=fn, daemon=True, name='prev-' + t).start()
-        self.store.event('INFO', 'SOC Orchestrator', 'preventive.started', 'Preventive layer started: discovery, behaviour graph, prediction, runtime guard and recovery')
+        self.store.event('INFO', 'SOC Orchestrator', 'preventive.started', 'Preventive layer started: discovery, behaviour graph, prediction, runtime guard and recovery'
+                         + (' on the live tenant only (demo estate off)' if self.live_only else ' (demo estate on)'))
 
     def shutdown(self):
         self.app.stop()
@@ -531,6 +620,42 @@ class PreventiveSOC:
         a = self.disc_agent
         a.status = 'working'
         time.sleep(1.2)
+        if self.live_only:
+            self._discover_live()
+        else:
+            self._discover_demo()
+        while not self.stop.wait(a.interval):
+            a.status = 'working'
+            try:
+                self._scan_this_host()
+                self._sync_azure_live(first=False)
+            except Exception as e:
+                a.error = f'{type(e).__name__}: {e}'
+            a.ticks += 1
+            a.status = 'idle'
+
+    def _discover_live(self):
+        a = self.disc_agent
+        try:
+            self._scan_this_host(first=True)
+            self._sync_azure_live(first=True)
+        except Exception as e:
+            a.error = f'{type(e).__name__}: {e}'
+        hosts = [k for k, v in self.inventory.items() if self.kg.g.nodes.get(k, {}).get('type') == 'host']
+        unowned = [k for k in hosts if not v_owner(self.inventory[k])]
+        self.coverage = dict(records=len(self.inventory) + 1, sources=2, assets=len(self.inventory) + 1, shadow=unowned, no_edr=[], stale=[], unknown=[])
+        for x in unowned:
+            self._feed(f'No owner tag: {x} (Azure resource without an owner)', 'risk')
+        self.ready['discovery'] = True
+        st = self.kg.stats()
+        a.status = 'idle'
+        a.note(f"Live estate discovered: {len(self.inventory)} Azure resources and this host, {st['edges']} paths (demo estate off)", 'discovery.complete')
+        self.phase, self.ready['baseline'] = 'watching', True
+        self.pred_agent.note('Watching the real tenant: departures from the Identity and Behaviour Agent and live VNet flows feed the behaviour graph', 'baseline.ready')
+        self._feed('Behaviour prediction runs on real identities and live flows; no simulated baseline is loaded', 'learn')
+
+    def _discover_demo(self):
+        a = self.disc_agent
         total = 0
         for src in SOURCES:
             if self.stop.is_set():
@@ -571,15 +696,6 @@ class PreventiveSOC:
         a.status = 'idle'
         a.note(f"Estate discovered from {len(SOURCES) + 1} sources: {len(self.inventory)} assets, {st['edges']} paths", 'discovery.complete')
         self._seed_baseline()
-        while not self.stop.wait(a.interval):
-            a.status = 'working'
-            try:
-                self._scan_this_host()
-                self._sync_azure_live(first=False)
-            except Exception as e:
-                a.error = f'{type(e).__name__}: {e}'
-            a.ticks += 1
-            a.status = 'idle'
 
     def _coverage_findings(self, total):
         a = self.disc_agent
@@ -703,6 +819,8 @@ class PreventiveSOC:
             self.disc_agent.note(f"Synced {len(resources)} live Azure resources & {rbac_links} RBAC principals into PreventiveSOC", 'azure.synced')
         elif added:
             self._feed(f"Live Azure drift: {added} new resource(s) discovered in {az.sub[:8]}...", 'change')
+            self.disc_agent.note(f"{added} new Azure resource(s) found: {sum(1 for k in self.inventory if k.startswith('az:'))} Azure resources and this host now in the graph",
+                                 'asset.discovered')
 
     # ---------------------------------------------------------- behaviour baseline + live normal traffic
     def _routine_event(self, user, r, ts):
@@ -770,6 +888,9 @@ class PreventiveSOC:
         while not self.stop.wait(0.9):
             if not self.ready['baseline']:
                 continue
+            if self.live_only:
+                self._net_status()
+                continue
             running = self.scenario and self.scenario.get('running')
             try:
                 fl = random.choice(FLOWS)
@@ -787,6 +908,32 @@ class PreventiveSOC:
                     urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{self.app.port}/pay', b'{}', {'X-Forwarded-For': '10.20.1.%d' % random.randint(20, 90)}), timeout=1)
                 except Exception:
                     pass
+
+    def _kg_name(self, name):
+        """A machine name from the flow logs -> its graph node (Azure resources are stored as az:<name>)."""
+        return 'az:' + name if 'az:' + name in self.kg.g else name
+
+    def live_flow(self, rec):
+        """Live mode: a real flow from the Network Traffic monitor also feeds the behaviour graph the prediction reads."""
+        if not (self.live_only and self.ready['baseline']):
+            return
+        try:
+            self.flow(dict(ts=rec['ts'], src=self._kg_name(rec['src']), dst=self._kg_name(rec['dst']), port=rec['port'], bytes=rec.get('bytes') or 0,
+                           external=not rec.get('dst_in'), src_external=not rec.get('src_in')))
+        except Exception as e:
+            self.net_agent.error = f'{type(e).__name__}: {e}'
+
+    def _net_status(self):
+        """Live mode: the Network Traffic Agent's status mirrors the flow monitor that reads the Azure flow logs."""
+        a, mon = self.net_agent, getattr(self.hub, 'netmon', None)
+        if mon is None:
+            return
+        a.ticks += 1
+        if mon.total != self._net_seen:
+            self._net_seen = mon.total
+            acct = getattr(getattr(mon, 'source', None), 'account', None)
+            a.last_action = f"{mon.total:,} live flows analysed, {len(mon.anomalies)} anomalies" + (f" (flow logs in {acct})" if acct else '')
+            a.last_ts = time.time()
 
     # ---------- continuous vulnerability scanning
     def _vfeed(self, text, kind='vuln'):
@@ -824,13 +971,115 @@ class PreventiveSOC:
                 continue
             a.status = 'working'
             try:
-                self._scan_once()
+                self._scan_once_live() if self.live_only else self._scan_once()
+                a.error = None
             except Exception as e:
                 a.error = f'{type(e).__name__}: {e}'
             a.status, a.ticks = 'idle', a.ticks + 1
             a.next_due = time.time() + a.interval
             if self.stop.wait(a.interval):
                 return
+
+    def _msrc(self, products):
+        """Microsoft security update catalogue for these products, cached for a day (in memory and in the store)."""
+        from . import winvuln as W
+        c = self._msrc_cache or self.store.mem_get('preventive', 'msrc') or {}
+        if c.get('products') == products and time.time() - c.get('ts', 0) < 86400:
+            self._msrc_cache = c
+            return c['cves']
+        self._vfeed(f"Downloading Microsoft security updates for {', '.join(products)}", 'scan')
+        cves = W.msrc_catalogue(products, 3, lambda t: self._vfeed('MSRC ' + t, 'scan'))
+        self._msrc_cache = c = dict(ts=time.time(), products=products, cves=cves)
+        self.store.mem_set('preventive', 'msrc', c)
+        return cves
+
+    def _epss(self, cve):
+        if cve not in self.live_intel:
+            intel = self.hub.agents.get('intel')
+            try:
+                self.live_intel[cve] = intel.epss(cve) if intel else None
+            except Exception:
+                self.live_intel[cve] = None
+        return self.live_intel.get(cve)
+
+    def _scan_once_live(self):
+        """Real scan: each Windows machine's build against the builds Microsoft says fix each CVE."""
+        from . import winvuln as W
+        a = self.vscan_agent
+        az = next((c for c in getattr(self.hub, 'connectors', []) if c.connected and c.name == 'Azure'), None)
+        machines = []
+        if az:
+            for m in W.azure_machines(az):
+                machines.append(dict(m, node='az:' + m['name'], env='Live Azure'))
+        h = W.this_host()
+        if h:
+            machines.append(dict(h, node='host:' + h['name'].lower(), env='This host'))
+        if not machines:
+            a.note('No Windows machine to scan (no Azure VM found, and this host is not Windows)')
+            return
+        products = sorted({p for m in machines for p in W.product_names(m['build'], m['server'])})
+        cat = self._msrc(products)
+        intel = self.hub.agents.get('intel')
+        kev = set(intel.kev) if intel and intel.kev else set()
+        mon = getattr(self.hub, 'netmon', None)
+        pips = {k: (v or {}).get('pip') for k, v in (getattr(mon, 'inventory', {}) or {}).items()}
+        self.scans += 1
+        new, total, crit_n, kev_n, fixed_n = [], 0, 0, 0, 0
+        for m in machines:
+            nid, build = m['node'], m['build']
+            oc = W.open_cves(build, W.product_names(build, m['server']), cat)
+            total += len(oc)
+            if nid not in self.kg.g:
+                self.kg.upsert_node(nid, 'host', label=m['name'], env=m['env'])
+            node = self.kg.g.nodes[nid]
+            public = bool(pips.get(m['name'])) or bool(node.get('public'))
+            old = {v['cve']: v for v in node.get('vulns', [])}
+            keep, sev = {}, {}
+            for c in oc:
+                sev[c['severity'] or 'Unrated'] = sev.get(c['severity'] or 'Unrated', 0) + 1
+                in_kev = c['cve'] in kev
+                if not (c['severity'] == 'Critical' or c['exploited'] or in_kev or (c['cvss'] or 0) >= 9.0):
+                    continue
+                v = old.get(c['cve'])
+                first = v is None or v.get('status') != 'open'
+                v = dict(v or {}, cve=c['cve'], product=f"Windows {build[0]}.{build[1]}", version=f'{build[0]}.{build[1]}', port=None, cvss=c['cvss'] or 0,
+                         kev=in_kev or c['exploited'], kev_source='CISA KEV (live)' if in_kev else ('Microsoft: exploited in the wild' if c['exploited'] else None),
+                         name=c['title'], fix=f"Install {c['kb'] or 'the latest cumulative update'} (fixed in build {c['fixed_build']})", status='open',
+                         severity=c['severity'], released=c.get('released'), source='Microsoft security updates (MSRC)', last_scan=time.time())
+                v.setdefault('first_seen', time.time())
+                if v['kev']:
+                    e = self._epss(c['cve'])
+                    v['epss'], v['epss_source'] = (e, 'FIRST.org (live)') if e is not None else (0.0, None)
+                else:
+                    v.setdefault('epss', 0.0)
+                v['risk'] = self.kg.vuln_risk(v, public)
+                keep[c['cve']] = v
+                crit_n += c['severity'] == 'Critical'
+                kev_n += bool(v['kev'])
+                if first and v['kev']:
+                    new.append((m, v, public))
+            for cve, v in old.items():                     # no longer missing on this build: the machine was patched
+                if cve not in keep and v.get('status') == 'open':
+                    keep[cve] = dict(v, status='patched', patched_at=time.time())
+                    fixed_n += 1
+                    self._vfeed(f"{m['name']}: {cve} now fixed (build {build[0]}.{build[1]})", 'fix')
+                elif cve not in keep:
+                    keep[cve] = v
+            self.kg.set_node(nid, vulns=list(keep.values()), public=public or None, os_build=f'{build[0]}.{build[1]}', build_source=m['how'],
+                             missing_updates=len(oc), missing_by_severity=sev)
+            for v in keep.values():
+                if v['kev'] and v['status'] == 'open':
+                    self.kg.upsert_node('cve:' + v['cve'], 'cve', label=v['cve'], env=m['env'])
+                    self.kg.add_edge(nid, 'HAS_VULN', 'cve:' + v['cve'])
+            self._vfeed(f"{m['name']} (build {build[0]}.{build[1]}, {m['how']}): {len(oc)} missing security fixes, "
+                        f"{sev.get('Critical', 0)} critical" + (' · powered off' if 'deallocated' in str(m.get('power') or '') else ''), 'scan')
+        self.last_scan = time.time()
+        for m, v, public in new:
+            self._vfeed(f"{m['name']}: {v['cve']} {v['name']} (CVSS {v['cvss']}, exploited in the wild)", 'risk')
+            self.hub.finding(a, 'exposure', f"vuln:{m['name']}:{v['cve']}", f"{m['name']} is missing the fix for exploited {v['cve']}", 'critical' if public else 'high',
+                             {'host': m['name']}, f"{v['name']}. CVSS {v['cvss']}. {v.get('kev_source') or ''}. Fix: {v['fix']}. Build seen: {v['version']} ({m['how']}).")
+        a.note(f"Scan #{self.scans}: {total} missing Windows security fixes on {len(machines)} machines ({crit_n} critical, {kev_n} exploited in the wild"
+               + (f", {fixed_n} newly patched" if fixed_n else '') + ')', 'vuln.scan' if new or fixed_n or self.scans <= 1 else None)
 
     def _scan_once(self):
         a = self.vscan_agent
@@ -906,7 +1155,8 @@ class PreventiveSOC:
                     threading.Thread(target=self._preempt, args=(p,), daemon=True).start()
             if preds and a.status != 'working':
                 top = preds[0]
-                a.last_action = f"Top risk {top['actor']}: next {top['tactic']} toward {top['target']} (p={top['probability']})"
+                a.last_action = (f"Top risk {top['actor']}: next {top['tactic']} toward {top['target']} (p={top['probability']})" if top['target'] else
+                                 f"Top risk {top['actor']}: next {top['tactic']}, no route to a critical asset yet (p={top['probability']})")
 
     def _preempt(self, p):
         a, hub = self.pred_agent, self.hub
@@ -1056,6 +1306,9 @@ class PreventiveSOC:
 
     # ---------------------------------------------------------- scenarios (buttons on the demo page)
     def run_scenario(self, name):
+        if self.live_only:
+            raise ValueError('The attack scenarios play out on the demo estate, which is off while a cloud account is connected '
+                             '(set preventive.demo_estate to "on" in config.json to use them)')
         if self.scenario and self.scenario.get('running'):
             raise ValueError(f"Scenario {self.scenario['name']} is still running")
         fn = {'privileged': self._sc_privileged, 'external': self._sc_external, 'webshell': self._sc_webshell, 'insider': self._sc_takeover}.get(name)
@@ -1260,16 +1513,26 @@ class PreventiveSOC:
                             flag='shadow' if aid in self.coverage.get('shadow', []) else 'unknown' if aid in self.coverage.get('unknown', []) else
                             'stale' if aid in self.coverage.get('stale', []) else 'no EDR' if aid in self.coverage.get('no_edr', []) else ''))
         ids = []
-        for u, r in USERS.items():
-            d = self.kg.g.nodes.get(u, {})
-            prof = self.kg.profiles.get(u, {})
-            ids.append(dict(id=u, risk=self.kg.risk(u), revoked=bool(d.get('revoked')), mfa_step_up=bool(d.get('mfa_step_up')), events=prof.get('n', 0),
-                            signals=len(self.kg.signals.get(u, [])), **r['profile']))
+        if self.live_only:
+            beh = self.hub.agents.get('behaviour')
+            with getattr(beh, 'lock', threading.RLock()):
+                users = [k[5:] for k in (getattr(beh, 'base', None) or {}) if k.startswith('user:')]
+            for u in users:
+                d = self.kg.g.nodes.get(u, {})
+                ids.append(dict(id=u, risk=self.kg.risk(u), revoked=bool(d.get('revoked')), mfa_step_up=bool(d.get('mfa_step_up')),
+                                events=self.kg.profiles.get(u, {}).get('n', 0), signals=len(self.kg.signals.get(u, [])), role=d.get('type'),
+                                department=None, privilege=None, status='active', source=d.get('source')))
+        else:
+            for u, r in USERS.items():
+                d = self.kg.g.nodes.get(u, {})
+                prof = self.kg.profiles.get(u, {})
+                ids.append(dict(id=u, risk=self.kg.risk(u), revoked=bool(d.get('revoked')), mfa_step_up=bool(d.get('mfa_step_up')), events=prof.get('n', 0),
+                                signals=len(self.kg.signals.get(u, [])), **r['profile']))
         return dict(
-            phase=self.phase, ready=self.ready, now=time.time(),
-            kpis=dict(assets=len(self.inventory), sources=len(SOURCES) + 1,
-                      identities=sum(1 for _, d in nodes if d.get('env') == 'Identities' and d.get('type') in ('user', 'service')),
-                      privileged=sum(1 for r in USERS.values() if r['profile']['privilege'] in ('admin', 'high')),
+            phase=self.phase, ready=self.ready, now=time.time(), live_only=self.live_only,
+            kpis=dict(assets=len(self.inventory), sources=2 if self.live_only else len(SOURCES) + 1,
+                      identities=len(ids) if self.live_only else sum(1 for _, d in nodes if d.get('env') == 'Identities' and d.get('type') in ('user', 'service')),
+                      privileged=0 if self.live_only else sum(1 for r in USERS.values() if r['profile']['privilege'] in ('admin', 'high')),
                       graph_nodes=st['nodes'], graph_edges=st['edges'], baselines=st['mature_baselines'], behaviour_events=st['behaviour_events'],
                       open_vulns=sum(1 for r in vrows if r['status'] == 'open'), kev_open=sum(1 for r in vrows if r['status'] == 'open' and r['kev']),
                       flows_per_min=len(n['recent']), flows=n['flows'],

@@ -305,7 +305,7 @@ class IdentityBehaviourAgent(LongLived):
     mode = 'proactive'
     interval = 120
 
-    FEED_VERSION = 2       # raise to rebuild every baseline from the records again (2: weekdays, machines, operations, activity log)
+    FEED_VERSION = 6      # raise to rebuild every baseline from the records again (2: weekdays, machines, operations, activity log; 3: 90 days of history; 4-5: object ids and resources)
 
     def __init__(self, hub):
         super().__init__(hub)
@@ -330,6 +330,10 @@ class IdentityBehaviourAgent(LongLived):
         if '@' in n or '\\' in n:
             return 'person'
         return 'service' if actor_type in (None, 'service_acct') else 'person'
+
+    def history_days(self):
+        """How far back the baseline learns from: the Activity Log keeps 90 days, so by default all of it."""
+        return max(1, min(90, int(self.cfg.get('behaviour_history_days', 90))))
 
     def _azure(self):
         return next((c for c in getattr(self.hub, 'connectors', []) if c.name == 'Azure' and c.connected and hasattr(c, 'identity_events')), None)
@@ -359,8 +363,14 @@ class IdentityBehaviourAgent(LongLived):
         if key and (key in d or len(d) < cap):
             d[key] = d.get(key, 0) + 1
 
-    def _learn(self, user, host, ip, country, ts, rule=None, source=None, actor_type=None):
+    def _learn(self, user, host, ip, country, ts, rule=None, source=None, actor_type=None, oid=None, resource=None):
         if user:
+            if oid or resource:
+                u0 = self.base.setdefault('user:' + str(user), {'n': 0, 'countries': {}, 'ips': {}, 'hours': [0] * 24})
+                if oid:
+                    self._bump(u0.setdefault('oids', {}), oid, 5)          # directory object id: joins the identity to its Azure roles
+                if resource and '/providers/' in resource:
+                    self._bump(u0.setdefault('resources', {}), resource, 200)   # resources it actually changed
             u = self.base.setdefault('user:' + str(user), {'n': 0, 'countries': {}, 'ips': {}, 'hours': [0] * 24})
             g = time.gmtime(ts)
             u['n'] += 1
@@ -440,6 +450,28 @@ class IdentityBehaviourAgent(LongLived):
         now = time.time()
         in_graph = set()                        # records an earlier feed version already gave the knowledge graph
         if first:
+            since = now - self.history_days() * 86400
+        else:
+            since = max(self.feed.get('since', now) - 3600, now - self.history_days() * 86400)     # an hour of overlap: records can arrive late
+        events, sources = az.identity_events(since)
+        if first and not (sources.get('Azure Activity Log') or {}).get('ok'):
+            self.sources = sources               # nothing could be read: keep the baselines we have and rebuild on a later tick
+            raise RuntimeError('rebuild postponed: no Azure source could be read (' +
+                               '; '.join(f"{k}: {v.get('detail')}" for k, v in sources.items() if not v.get('ok'))[:240] + ')')
+        self.sources = sources
+        backfill = False
+        if (sources.get('Entra sign-ins') or {}).get('ok') and not self.feed.get('signin_backfill'):
+            if first:
+                backfill = True                  # the rebuild window already covers them
+            else:
+                # Sign-ins have just become readable: read the ones from before the checkpoint once, and judge them in time order
+                more, src2 = az.identity_events(now - min(self.history_days(), 30) * 86400)
+                if (src2.get('Entra sign-ins') or {}).get('ok'):
+                    have = {e['id'] for e in events}
+                    events = sorted(events + [e for e in more if e['source'] == 'Entra sign-ins' and e['id'] not in have], key=lambda e: e['ts'])
+                    sources['Entra sign-ins'] = src2['Entra sign-ins']
+                    backfill = True
+        if first:
             # Rebuild every baseline from the records themselves. The very first time, the baselines kept so far
             # were counted at the hour an alert was pulled, not the hour things happened: keep those aside.
             with self.lock:
@@ -449,10 +481,6 @@ class IdentityBehaviourAgent(LongLived):
                 self.base, self.seen, self.feed = {}, set(), {'counts': {}}
                 self.recent.clear()
                 self.flagged_log.clear()
-            since = now - 14 * 86400
-        else:
-            since = max(self.feed.get('since', now) - 3600, now - 14 * 86400)     # an hour of overlap: records can arrive late
-        events, self.sources = az.identity_events(since)
         events = [e for e in events if e['id'] not in self.seen]
         geo = az.geo([e['ip'] for e in events if e.get('ip') and not e.get('country')]) if events else {}
         counts, flagged = self.feed.setdefault('counts', {}), 0
@@ -460,7 +488,7 @@ class IdentityBehaviourAgent(LongLived):
             country = e.get('country') or geo.get(e.get('ip'))
             with self.lock:
                 deps = [] if first else self._departures(e['user'], e.get('host'), e.get('ip'), country, e['ts'], e.get('rule'))
-                self._learn(e['user'], e.get('host'), e.get('ip'), country, e['ts'], e.get('rule'), e['source'], e.get('actor_type'))
+                self._learn(e['user'], e.get('host'), e.get('ip'), country, e['ts'], e.get('rule'), e['source'], e.get('actor_type'), e.get('oid'), e.get('resource'))
                 self.seen.add(e['id'])
                 self.recent.append(dict(id=e['id'], ts=e['ts'], user=e['user'], source=e['source'], rule=e.get('rule'), ip=e.get('ip'),
                                         country=country, host=e.get('host'), flagged=deps))
@@ -488,11 +516,12 @@ class IdentityBehaviourAgent(LongLived):
             self.found[e['id']] = deps
             self.store.event('NOTICE', self.name, 'behaviour.departure', f"{e['user']} ({e['source']}): " + '; '.join(texts))
             alert_id = None
-            if len(deps) >= 2 or any(d.startswith('First activity from') for d in deps):     # one odd hour is a note; a new country or several changes at once is an alert
+            if e['ts'] >= now - 86400 and (len(deps) >= 2 or any(d.startswith('First activity from') for d in deps)):     # older backfilled records are history, not alerts; one odd hour is a note; a new country or several changes at once is an alert
                 alert_id, _ = self.hub.ingest_tracked(dict(
                     source=self.name, ts=e['ts'], rule='behaviour.departure', severity='medium', category='identity',
                     title=f"Unusual activity for {e['user']}", description=f"{e['source']} record \"{e.get('rule')}\": " + '; '.join(deps),
                     entities=dict(user=e['user'], host=e.get('host'), ip=e.get('ip'), country=country), raw={'id': e['id'], 'behaviour_record': e['id']}))
+                self._ask_to_stop(e, country, deps)
             with self.lock:
                 if self.recent and self.recent[-1].get('id') == e['id']:
                     self.recent[-1]['flagged'] = texts
@@ -508,6 +537,8 @@ class IdentityBehaviourAgent(LongLived):
             self.feed['since'] = max(self.feed.get('since', 0), events[-1]['ts'])
         self.feed.setdefault('since', since)
         self.feed['version'] = self.FEED_VERSION
+        if backfill:
+            self.feed['signin_backfill'] = True
         order = {e['id']: e['ts'] for e in events}
         self.feed['seen'] = (self.feed.get('seen', []) + sorted(order, key=order.get))[-8000:]
         self.seen = set(self.feed['seen'])
@@ -516,6 +547,24 @@ class IdentityBehaviourAgent(LongLived):
             self.feed['departures'] = list(self.flagged_log)
         self.remember('feed', self.feed)
         return dict(new=len(events), flagged=flagged, first=first)
+
+    def _ask_to_stop(self, e, country, deps):
+        """A sign-in from a country the person has never used: ask a person to approve disabling the account.
+        Protected identities are noted, never queued."""
+        if e.get('source') != 'Entra sign-ins' or not any(d.startswith('First activity from') for d in deps):
+            return
+        try:
+            from .. import identity_response
+            if identity_response.is_protected(self.hub, e['user']):
+                self.note(f"{e['user']} signed in from {country}, a new country, but is on the protected list: no disable requested", 'behaviour.protected', 'NOTICE')
+                return
+            if self.store.one("SELECT id FROM approvals WHERE action='disable_account' AND target=? AND status='pending'", (e['user'],)):
+                return
+            self.hub.request_action('disable_account', e['user'],
+                                    f"Sign-in from {country or 'a new country'} ({e.get('ip')}) at {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(e['ts']))}: " + '; '.join(deps)[:300],
+                                    None, 0.8)
+        except Exception as ex:
+            self.error = f'{type(ex).__name__}: {ex}'
 
     def state(self):
         """Everything the Identity behaviour page shows: one profile per identity and machine, recent records, departures."""
@@ -578,7 +627,7 @@ class IdentityBehaviourAgent(LongLived):
                     f"live Azure records ({', '.join(live) or 'no source readable'}); "
                     f"{ready} with enough history to judge against")
             if pulled['first']:
-                self.note(text + f". Rebuilt from the last 14 days ({pulled['new']} records)", 'behaviour.baseline_rebuilt')
+                self.note(text + f". Rebuilt from the last {self.history_days()} days ({pulled['new']} records)", 'behaviour.baseline_rebuilt')
             else:
                 self.note(text + f"; {pulled['new']} new record(s) this cycle" + (f", {pulled['flagged']} outside baseline" if pulled['flagged'] else ''))
 
@@ -586,6 +635,12 @@ class IdentityBehaviourAgent(LongLived):
         d = super().info()
         d['sources'] = self.sources
         d['records_learned'] = dict(self.feed.get('counts', {}))
+        day = time.time() - 86400
+        with self.lock:
+            users = [k[5:] for k in self.base if k.startswith('user:')]
+            d['identities'] = len(users)
+            d['people'] = sum(self.kind_of(u, self.base['user:' + u].get('type')) == 'person' for u in users)
+            d['departures_24h'] = sum(1 for f in self.flagged_log if (f.get('ts') or 0) >= day)
         return d
 
 
@@ -636,7 +691,52 @@ class AttackPathAgent(LongLived):
                     {'resource': ch['target_label']},
                     f"Discovered asset graph chain: {ch['summary']} (relations: {' -> '.join(ch.get('rels', []))}).",
                 ))
-        self.note(f"Modelled {len(items)} items & {kg.get('chain_count', 0)} Knowledge Graph chains across {len(crit)} critical/crown assets" + (f', {new} new paths' if new else ''))
+        ip_new, ip_n = self.identity_paths_tick()
+        self.note(f"Modelled {len(items)} items & {kg.get('chain_count', 0)} Knowledge Graph chains across {len(crit)} critical/crown assets"
+                  + (f', {new} new paths' if new else '') + (f'; {ip_n} identity-to-vulnerability paths' + (f' ({ip_new} new findings)' if ip_new else '') if ip_n else ''))
+
+    identity_paths = None
+
+    def identity_paths_tick(self):
+        """Join behaviour patterns, Azure roles and asset weaknesses into identity attack paths; each high or critical path is a finding."""
+        from ..identity_paths import build
+        try:
+            res = build(self.hub)
+        except Exception as e:
+            self.error = f'identity paths: {type(e).__name__}: {e}'
+            return 0, 0
+        prev = self.identity_paths
+        ok = bool(res['sources'].get('rbac')) and any(not i['dormant'] for i in res['identities'])
+        if not ok and prev and prev.get('paths'):
+            # roles or patterns could not be read this time (Azure unreachable): keep the last good paths and findings
+            prev = dict(prev, stale=True, stale_reason='Azure roles or behaviour patterns could not be read on the last rebuild')
+            self.identity_paths = prev
+            return 0, len(prev['paths'])
+        if not ok:
+            self.identity_paths = dict(res, paths=[], counts=dict(res['counts'], paths=0, critical=0, high=0), stale=True, stale_reason='Azure roles or behaviour patterns are not available yet')
+            return 0, 0
+        self.identity_paths = res
+        live = set()
+        new = 0
+        for p in res['paths']:
+            if p['severity'] not in ('critical', 'high'):
+                continue
+            live.add(p['key'])
+            chain = ' -> '.join(s['title'] for s in p['steps'])
+            detail = (f"Path (score {p['score']}): {chain}. Why: {'; '.join(p['reasons']) or 'privileged access to a weak asset'}. "
+                      f"Break it: {'; '.join(p['cut'][:3])}.")
+            ent = {'user': p['identity'], 'resource': p['asset']}
+            row = self.store.one('SELECT id, severity, status FROM findings WHERE key=?', (p['key'],))
+            if row is None:
+                new += bool(self.hub.finding(self, 'attack-path', p['key'], f"{p['identity_label']} -> {p['asset']}: {p['steps'][3]['title'][:90]}",
+                                             p['severity'], ent, detail))
+            else:
+                self.store.x('UPDATE findings SET severity=?, detail=?, status=? WHERE id=?',
+                             (p['severity'], detail, 'open' if row['status'] in ('open', 'closed') else row['status'], row['id']))
+        for f in self.store.q("SELECT id, key FROM findings WHERE status='open' AND key LIKE 'ipath:%'"):
+            if f['key'] not in live:                       # the chain no longer holds (patched, role removed, exposure fixed)
+                self.store.x("UPDATE findings SET status='closed' WHERE id=?", (f['id'],))
+        return new, len(res['paths'])
 
 
 class DeceptionAgent(LongLived):

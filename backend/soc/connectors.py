@@ -10,6 +10,7 @@ import datetime
 import ipaddress
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -76,10 +77,16 @@ class Connector:
     def __init__(self, cfg, store):
         self.cfg, self.store, self.connected, self.detail = cfg, store, False, 'Not configured'
         self.last_poll, self.last_count = None, 0
-        try:
-            self.connect()
-        except Exception as e:
-            self.detail = f'{type(e).__name__}: {e}'
+        for attempt in range(4):                 # one dropped connection at start-up must not leave the account off for the whole run
+            try:
+                self.connect()
+                break
+            except Exception as e:
+                self.detail = f'{type(e).__name__}: {e}'
+                if attempt < 3 and any(w in type(e).__name__ + str(e) for w in ('Timeout', 'timed out', 'Connection', 'URLError', '10060')):
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                break
 
     def connect(self): ...
     def poll(self): return []          # new alerts, as dicts for Orchestrator.ingest
@@ -364,20 +371,83 @@ class AzureConnector(Connector):
 
     # ---- raw identity activity for the Identity and Behaviour Agent. These are records, not alerts:
     #      every sign-in and control-plane call, so a baseline is built from what people actually do.
-    def _call(self, url, scope, body=None, timeout=30):
-        """GET, or POST JSON when a body is given. Returns (HTTP status, parsed JSON or {})."""
+    def _call(self, url, scope, body=None, timeout=30, method=None):
+        """GET, or POST JSON when a body is given (or the method named). Returns (HTTP status, parsed JSON or {})."""
         headers = {'Authorization': 'Bearer ' + self.cred.get_token(scope).token, 'Accept': 'application/json'}
         data = None
         if body is not None:
             data, headers['Content-Type'] = json.dumps(body).encode(), 'application/json'
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as r:
-                return r.status, json.load(r)
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as r:
+                raw = r.read()
+                try:
+                    return r.status, json.loads(raw) if raw.strip() else {}
+                except ValueError:
+                    return r.status, {}
         except urllib.error.HTTPError as e:
             try:
                 return e.code, json.load(e)
             except ValueError:
                 return e.code, {}
+
+    # ---------- identity response: the only calls here that change the directory
+    def find_user(self, who):
+        """The directory user for a sign-in name, mail address or object id: dict(id, upn, enabled). Raises LookupError."""
+        sel = '$select=id,userPrincipalName,mail,accountEnabled,userType'
+        who = str(who or '').strip()
+        if not who:
+            raise LookupError('No user given')
+        if re.fullmatch(r'[0-9a-fA-F-]{36}', who):
+            code, doc = self._call(f'https://graph.microsoft.com/v1.0/users/{who}?{sel}', GRAPH_SCOPE)
+            rows = [doc] if code == 200 else []
+        else:
+            q = who.replace("'", "''")
+            flt = urllib.parse.quote(f"userPrincipalName eq '{q}' or mail eq '{q}' or otherMails/any(m:m eq '{q}')", safe='')
+            code, doc = self._call(f'https://graph.microsoft.com/v1.0/users?$filter={flt}&{sel}', GRAPH_SCOPE)
+            rows = doc.get('value', []) if code == 200 else []
+        if code in (401, 403):
+            raise PermissionError('Microsoft Graph refused the lookup: the app needs Directory.Read.All')
+        if len(rows) != 1:
+            raise LookupError(f'{len(rows)} directory users match {who}' if rows else f'No directory user matches {who}')
+        u = rows[0]
+        return dict(id=u['id'], upn=u.get('userPrincipalName') or who, enabled=u.get('accountEnabled'))
+
+    @staticmethod
+    def _graph_error(code, doc, need):
+        msg = ((doc or {}).get('error') or {}).get('message') or ''
+        if code in (401, 403):
+            return PermissionError(f'Microsoft Graph refused (HTTP {code}): the app needs {need}. {msg}'[:300])
+        return RuntimeError(f'Microsoft Graph returned HTTP {code}. {msg}'[:300])
+
+    def set_user_enabled(self, who, enabled):
+        """Block or allow sign-in for one user. Needs the User.EnableDisableAccount.All application permission
+        (and a directory role above the target's when the target is itself an administrator)."""
+        u = self.find_user(who)
+        code, doc = self._call(f"https://graph.microsoft.com/v1.0/users/{u['id']}", GRAPH_SCOPE, body={'accountEnabled': bool(enabled)}, method='PATCH')
+        if code not in (200, 204):
+            raise self._graph_error(code, doc, 'User.EnableDisableAccount.All (plus a higher directory role if the user is an administrator)')
+        # The change was accepted. Reads can lag behind it for a few seconds, so confirm patiently and only
+        # report a failure when the directory still disagrees after that.
+        seen = None
+        for attempt in range(8):
+            code, doc = self._call(f"https://graph.microsoft.com/v1.0/users/{u['id']}?$select=accountEnabled", GRAPH_SCOPE)
+            if code != 200:
+                break                       # cannot read it back: the accepted change stands
+            seen = doc.get('accountEnabled')
+            if seen is bool(enabled):
+                break
+            time.sleep(3)
+        else:
+            raise RuntimeError(f"Entra accepted the change, but 25 seconds later still shows accountEnabled={seen} for {u['upn']}")
+        return u
+
+    def revoke_user_sessions(self, who):
+        """Sign the user out everywhere (refresh tokens and session cookies). Needs User.RevokeSessions.All."""
+        u = self.find_user(who)
+        code, doc = self._call(f"https://graph.microsoft.com/v1.0/users/{u['id']}/revokeSignInSessions", GRAPH_SCOPE, body={}, method='POST')
+        if code not in (200, 204):
+            raise self._graph_error(code, doc, 'User.RevokeSessions.All')
+        return u
 
     def activity_events(self, days=14):
         """Every Activity Log record of the last `days` days, all pages. Kept for 45 seconds so the alert poll and the
@@ -389,8 +459,16 @@ class AzureConnector(Connector):
         flt = urllib.parse.quote(f"eventTimestamp ge '{since_iso}'", safe='')
         url = f'https://management.azure.com/subscriptions/{self.sub}/providers/microsoft.insights/eventtypes/management/values?api-version=2015-04-01&%24filter={flt}'
         vals = []
-        for _ in range(25):
-            status, doc = self._call(url, ARM_SCOPE, timeout=40)
+        for _ in range(100):
+            status, doc = None, {}
+            for attempt in range(6):          # the connection to Azure can drop for a while; one lost page must not lose the history
+                try:
+                    status, doc = self._call(url, ARM_SCOPE, timeout=40)
+                    break
+                except OSError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(4 * (attempt + 1))
             if status != 200:
                 if not vals:
                     raise RuntimeError(f'Activity Log returned HTTP {status}')
@@ -462,7 +540,7 @@ class AzureConnector(Connector):
           * Windows logons: SecurityEvent 4624 in any Log Analytics workspace (interactive, network and remote desktop).
           * Entra sign-ins: Microsoft Graph auditLogs/signIns. Needs the AuditLog.Read.All application permission."""
         out, status = [], {}
-        days = max(1, min(14, int((time.time() - since_ts) / 86400) + 1))
+        days = max(1, min(90, int((time.time() - since_ts) / 86400) + 1))     # the Activity Log keeps 90 days
         since_iso = datetime.datetime.fromtimestamp(since_ts, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
         try:
@@ -478,7 +556,8 @@ class AzureConnector(Connector):
                 out.append(dict(id='act:' + eid, ts=ts, source='Azure Activity Log', user=caller, actor_type='user' if '@' in caller else 'service_acct',
                                 ip=_clean_ip((ev.get('httpRequest') or {}).get('clientIpAddress') or (ev.get('claims') or {}).get('ipaddr')), country=None,
                                 host=host, rule=op or 'azure.activity', action=_verb(op), target=host or (rid.split('/')[-1] if rid else None),
-                                target_type='host' if host else None))
+                                target_type='host' if host else None, resource=rid.lower() or None,
+                                oid=(ev.get('claims') or {}).get('http://schemas.microsoft.com/identity/claims/objectidentifier')))
                 n += 1
             status['Azure Activity Log'] = dict(ok=True, records=n)
         except Exception as e:
@@ -535,6 +614,8 @@ class AzureConnector(Connector):
                         if not ts or not user or not s.get('id') or (s.get('status') or {}).get('errorCode'):
                             continue        # failed sign-ins are not the user's behaviour
                         device = (s.get('deviceDetail') or {}).get('displayName')
+                        if device and '{PII' in device:      # Graph redacts device names it may not show
+                            device = None
                         app = s.get('appDisplayName') or s.get('resourceDisplayName')
                         out.append(dict(id='entra:' + s['id'], ts=ts, source='Entra sign-ins', user=user, actor_type='user', ip=_clean_ip(s.get('ipAddress')),
                                         country=((s.get('location') or {}).get('countryOrRegion') or None), host=device or None,

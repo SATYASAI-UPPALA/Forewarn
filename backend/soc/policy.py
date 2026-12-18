@@ -23,6 +23,7 @@ ACTION_TIERS = {
     'rotate_credentials': 2,
     'reset_password': 3,
     'disable_account': 3,
+    'enable_account': 3,
     'rebuild_host': 3,
     'apply_patch': 3,
     'remove_role': 3,
@@ -44,6 +45,7 @@ ACTIONS = {
     'apply_virtual_patch': (True, 'Apply a temporary WAF or network virtual patch until a vendor fix exists'),
     'reset_password': (False, 'Reset the password'),
     'disable_account': (False, 'Disable the account'),
+    'enable_account': (False, 'Re-enable the account'),
     'rebuild_host': (False, 'Rebuild the host from a clean image'),
     'apply_patch': (False, 'Apply the planned fix'),
     'remove_role': (False, 'Remove the role assignment'),
@@ -116,8 +118,12 @@ class Gateway:
         self.cfg, self.store = cfg, store
         self.handlers = {}   # action -> callable(target) -> str. Register live handlers here.
 
+    def is_live(self, action):
+        """Live when a handler exists and either everything is switched on ("execute") or this one action is ("live_actions")."""
+        return action in self.handlers and (bool(self.cfg.get('execute')) or action in (self.cfg.get('live_actions') or []))
+
     def execute(self, action, target, case_id, allowed_by):
-        live = bool(self.cfg.get('execute')) and action in self.handlers
+        live = self.is_live(action)
         if live:
             try:
                 detail, result = self.handlers[action](target), 'done'
