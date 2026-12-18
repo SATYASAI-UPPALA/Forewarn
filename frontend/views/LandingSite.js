@@ -3,7 +3,7 @@ import { BrandMark, Icon } from '../lib/icons.js';
 import { CAPS } from '../data/demoData.js';
 import { HeroReplay } from '../components/HeroReplay.js';
 
-export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive }) {
+export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour }) {
   return html`
     <div id="site">
       <div className="wrap">
@@ -13,6 +13,7 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive }) {
             Forewarn
           </a>
           <nav className="links" aria-label="Sections">
+            <a href="#welcome" onClick=${(e) => { e.preventDefault(); onOpenTour(); }}>Welcome tour</a>
             <a href="#before">Preemptive defence</a>
             <a href="#loops">How it works</a>
             <a href="#arch">Architecture</a>
@@ -38,7 +39,7 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive }) {
           <div className="actions">
             <button className="btn btn-lg" onClick=${onOpenApp}>Open interactive console</button>
             <button className="btn btn-ghost btn-lg" onClick=${onOpenLive}>Connect live backend</button>
-            <a className="btn btn-ghost btn-lg" href="#before">See what it does</a>
+            <a className="btn btn-ghost btn-lg" href="#welcome" onClick=${(e) => { e.preventDefault(); onOpenTour(); }}>New here? Take the tour</a>
           </div>
           <div className="hero-stats">
             <span className="tag">1 LangGraph orchestrator hub</span>

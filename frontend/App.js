@@ -39,6 +39,15 @@ import { AgentsView } from './views/AgentsView.js';
 import { ApprovalsView } from './views/ApprovalsView.js';
 import { LogsView } from './views/LogsView.js';
 import { OnboardingView } from './views/OnboardingView.js';
+import { WelcomeTour } from './views/WelcomeTour.js';
+
+// #console opens the app, #welcome the onboarding tour; anything else is the landing site.
+function modeFromHash() {
+  const h = window.location.hash;
+  if (h === '#console') return 'app';
+  if (h === '#welcome') return 'tour';
+  return 'site';
+}
 
 const VIEW_TITLES = {
   overview: ['Security overview', 'Live posture across AWS, Azure, GCP and GitHub'],
@@ -180,13 +189,21 @@ function advanceDemoState(prev, paused) {
 }
 
 export function App() {
-  const [mode, setMode] = useState(() => (window.location.hash === '#console' ? 'app' : 'site'));
+  const [mode, setMode] = useState(modeFromHash);
   const [view, setView] = useState('overview');
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('forewarn-theme') === 'light' ? 'light' : 'dark';
     } catch (e) {
       return 'dark';
+    }
+  });
+  // The welcome tour has its own theme, light unless the reader switches it.
+  const [tourTheme, setTourTheme] = useState(() => {
+    try {
+      return localStorage.getItem('forewarn-tour-theme') === 'dark' ? 'dark' : 'light';
+    } catch (e) {
+      return 'light';
     }
   });
   const [navCollapsed, setNavCollapsed] = useState(() => {
@@ -240,11 +257,12 @@ export function App() {
 
   // Theme application
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = mode === 'tour' ? tourTheme : theme;
     try {
       localStorage.setItem('forewarn-theme', theme);
+      localStorage.setItem('forewarn-tour-theme', tourTheme);
     } catch (e) {}
-  }, [theme]);
+  }, [theme, tourTheme, mode]);
 
   // Remember whether the side navigation is collapsed
   useEffect(() => {
@@ -256,7 +274,7 @@ export function App() {
   // Hash navigation sync
   useEffect(() => {
     const onHash = () => {
-      setMode(window.location.hash === '#console' ? 'app' : 'site');
+      setMode(modeFromHash());
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -361,6 +379,13 @@ export function App() {
   const openSite = () => {
     window.history.replaceState(null, '', '#top');
     setMode('site');
+    setDrawer(null);
+    window.scrollTo(0, 0);
+  };
+
+  const openTour = () => {
+    window.history.replaceState(null, '', '#welcome');
+    setMode('tour');
     setDrawer(null);
     window.scrollTo(0, 0);
   };
@@ -671,6 +696,21 @@ export function App() {
     [isLive, liveData, demoState, demoPaused]
   );
 
+  if (mode === 'tour') {
+    return html`
+      <div>
+        <${WelcomeTour}
+          theme=${tourTheme}
+          onToggleTheme=${() => setTourTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onOpenApp=${() => openConsole()}
+          onOpenLive=${() => openConsole('live')}
+          onOpenSite=${openSite}
+        />
+        <${Toast} message=${toastMsg} />
+      </div>
+    `;
+  }
+
   if (mode === 'site') {
     return html`
       <div>
@@ -679,6 +719,7 @@ export function App() {
           onToggleTheme=${() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onOpenApp=${() => openConsole()}
           onOpenLive=${() => openConsole('live')}
+          onOpenTour=${openTour}
         />
         <${Toast} message=${toastMsg} />
       </div>
@@ -974,6 +1015,7 @@ export function App() {
               `
             )}
           </div>
+          <a href="#welcome" onClick=${(e) => { e.preventDefault(); openTour(); }}>New here? Take the welcome tour</a>
           <a href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }}>Back to overview site</a>
         </div>
       </aside>
