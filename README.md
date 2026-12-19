@@ -134,6 +134,31 @@ python backend/tools/send_test_alerts.py   # push labelled sample alerts
 python -m http.server 4173                 # optional static console at http://localhost:4173
 ```
 
+### Azure App Registration Permissions (Connecting & Testing Assets)
+
+To connect an Azure subscription via **`/onboarding`** (or [`backend/config.json`](backend/config.json)), create a Microsoft Entra ID **App Registration** with a client secret and assign only the permissions needed for the features you want to test. **No write permissions are required for discovery, monitoring, or testing.**
+
+#### Azure RBAC Roles (Subscription / Storage Scope)
+
+| Role | Required | What It Enables |
+|---|---|---|
+| **`Reader`** | **Required** | Subscription visibility, asset discovery, NSGs, storage/AI configs, Activity Logs, RBAC role assignments, and Log Analytics workspace discovery |
+| **`Security Reader`** | Recommended | Defender for Cloud alerts, assessments, and secure score |
+| **`Storage Blob Data Reader`** | Optional (Network defence) | Reading Azure VNet flow-log blobs from the flow-log storage account |
+
+*(To collect Windows logon events `4624`, the workspace must also ingest `SecurityEvent` records into Log Analytics.)*
+
+#### Microsoft Graph Application Permissions *(Admin Consent Required)*
+
+| Permission | Required | Type | What It Enables |
+|---|---|---|---|
+| **`User.Read.All`** / **`Directory.Read.All`** | Optional | Read-only | Enumerate Entra ID users & directory roles, and look up user accounts |
+| **`AuditLog.Read.All`** | Optional | Read-only | Read Entra ID sign-in logs (`auditLogs/signIns`) for identity behaviour baselines |
+| **`User.EnableDisableAccount.All`** | Optional | Write (L3 approval) | Execute live `disable_account` / `enable_account` actions |
+| **`User.RevokeSessions.All`** | Optional | Write (L3 approval) | Immediately revoke open sessions when disabling an account |
+
+> **AWS note:** Use a read-only IAM role/credentials via the standard `boto3` chain (CloudTrail, GuardDuty, EC2 security groups).
+
 ---
 
 ## 6. Configuration & Key API Endpoints
