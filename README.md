@@ -2,7 +2,7 @@
 
 **Autonomous, predictive multi-agent Security Operations Centre (SOC) for AWS, Azure, GCP, GitHub, and Kubernetes.**
 
-Forewarn combines a LangGraph orchestrator hub, stateful long-lived agents, and time-boxed short-lived specialist agents under a fixed-rule policy engine. It discovers assets and identities, builds a security knowledge graph, predicts attack paths before an alert fires, and runs response actions safely in **dry-run mode** until live handlers are explicitly enabled.
+Forewarn discovers hybrid assets, learns identity behaviour, pairs behavioural departures with real asset vulnerabilities into attack paths, and contains threats **before they reach critical data** — all governed by a fixed-rule policy engine with dry-run defaults and human approval for high-impact actions.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 ![Commercial License](https://img.shields.io/badge/Commercial_License-Available-0D9488)
@@ -12,30 +12,63 @@ Forewarn combines a LangGraph orchestrator hub, stateful long-lived agents, and 
 
 ---
 
-## Key Features
+## 1. The Problem It Mitigates
 
-- **LangGraph Orchestrator & Multi-Agent Suite** — 1 hub orchestrator, 12 core long-lived agents with persistent SQLite memory, 5 preventive layer agents, and 10 short-lived specialist types (`backend/soc/agents/`).
-- **Preemptive Cyber Defence & Knowledge Graph** — Continuous asset discovery across 8 domains, local host scanning, CVE/KEV/EPSS enrichment, and attack path ranking toward crown-jewel assets (`backend/soc/discovery.py`, `backend/soc/knowledge_graph.py`, `backend/soc/preventive.py`).
-- **Identity Behaviour & Attack Paths** — Baselines per identity and host from Azure Activity Logs, Windows logons, and Entra sign-ins; joins behavioural departures with Azure RBAC roles and open vulnerabilities (`backend/soc/identity_paths.py`, `backend/soc/identity_response.py`).
-- **Network Defence** — Ingests Azure VNet flow logs or pushed JSON flows to detect port sweeps, admin-port probing, new lateral paths, beaconing, and egress spikes (`backend/soc/netflow.py`).
-- **Multi-Account Onboarding & Scoping** — Connect Azure subscriptions via app registration (client secrets encrypted with Windows DPAPI when available) and filter console views per account (`backend/soc/onboarding.py`, `backend/soc/account_scope.py`, `onboarding.html`).
-- **Bounded Autonomy & Fixed-Rule Policy** — Every response action passes through `Policy` and `Gateway` (`backend/soc/policy.py`). Level 3 actions (`disable_account`, `enable_account`, `reset_password`, `apply_patch`, etc.) always require human approval, and `protected_identities` are never auto-disabled.
-- **Interactive Web Console & Welcome Tour** — Zero-build React 18 + HTM interface with two scripted demo tenants, a **Live backend** mode, an animated Welcome tour (`#welcome`), and a real-time SSE event stream.
+Modern security teams face five compounding failures:
+
+- **Alert overload:** Real threats wait behind noisy, repetitive alerts while analysts manually triage the same benign patterns.
+- **Reactive workflows start too late:** Traditional SOC operations wake up *after* initial access or exploitation has already occurred — when attackers are already moving laterally.
+- **Blindness to zero-days & novel attacks:** Signature- and CVE-only tools miss unknown flaws and valid-credential abuse where no signature exists.
+- **Fragmented multi-cloud visibility:** AWS, Azure, GCP, GitHub, and Kubernetes log in incompatible formats, making it hard to follow one identity or trace reachability to a crown jewel.
+- **Unsafe or unverified automation:** AI assistants either only *suggest* actions (leaving the queue on humans) or risk taking destructive actions without deterministic guardrails.
 
 ---
 
-## Architecture
+## 2. The Gap Forewarn Fills
 
+Most tools solve **one slice** of the problem and hand the correlation work back to analysts:
+
+| Category | What They Typically Do | What Forewarn Does Differently |
+|---|---|---|
+| **UEBA tools** | Score risky users and raise alerts | Pairs identity behaviour with **reachable asset vulnerabilities** to show *where that identity can get to* — and cuts the path |
+| **SIEM & SOAR** | React after alerts trigger playbooks | Works **before the alert** through continuous discovery, baseline learning, and path prediction |
+| **Posture / CSPM tools** | List weaknesses and misconfigurations | Connects weaknesses to live identity activity and **contains active paths** |
+| **AI copilots** | Suggest steps for people to execute | Runs specialized agents end-to-end **inside fixed-rule policy limits**, escalating only irreversible actions to humans |
+
+### Where Work Starts in an Attack
+
+```text
+Exposure builds  ──►  Reconnaissance  ──►  Initial access  ──►  Lateral movement  ──►  Impact
+▲                                          ▲
+│                                          │
+Forewarn starts here                       Traditional SOC starts here
+(cuts exposure & predicts next hops)       (after the attacker is already in)
 ```
+
+---
+
+## 3. How It Works (End-to-End Flow)
+
+1. **Discover & Normalize** — Unifies cloud inventories, local host state, identity roles, and 7 log formats (CloudTrail, GuardDuty, Azure, GCP Audit, GitHub Audit, Falco, and native JSON) into one alert and asset schema.
+2. **Baseline & Scan** — Learns per-identity and per-host normal behaviour (hours, IPs, countries, machines, operations) while continuously matching assets against CISA KEV, FIRST EPSS, and cloud exposures.
+3. **Correlate & Predict** — Joins behavioural departures, RBAC roles, network flow anomalies, and vulnerabilities in a security knowledge graph to identify choke points and predict the next hop toward crown-jewel assets.
+4. **Decide & Contain (Bounded Autonomy)** — Proposes containment to a **deterministic policy engine** (no LLM in routing, policy, or execution). Safe reversible controls run automatically within rate and confidence caps; high-impact actions pause for human approval.
+5. **Verify & Learn** — An independent Verification Agent confirms containment held. Closed cases feed the Knowledge Base Agent to sharpen future triage and suppress recurring noise.
+
+---
+
+## 4. Technical Architecture
+
+```text
 Cloud / Log Sources (AWS, Azure, GCP, GitHub, Falco, Flow Logs, KEV/EPSS)
         │
         ▼
-Normalizer (7 formats → 1 alert schema) ──► LangGraph Orchestrator Hub
+Normalizer (7 formats → 1 schema) ──► LangGraph Orchestrator Hub (SQLite Checkpointer)
                                                   │
                  ┌────────────────────────────────┼────────────────────────────────┐
                  ▼                                ▼                                ▼
      Long-lived Agents (17)           Short-lived Specialists (10)       Knowledge Graph & Store
-   (FP, Correlation, Behaviour,      (Triage, Investigators, Hunt,        (SQLite + checkpoints,
+   (FP, Correlation, Behaviour,      (Triage, Investigators, Hunt,        (SQLite + graph state,
     Attack Path, Vuln, Intel,         Exposure, Patch, Containment,        Attack chains, Memory)
     Deception, Hardening, KB,         Verification, Case Report,
     Preventive Layer...)              Zero-Day Mitigation)
@@ -46,30 +79,43 @@ Normalizer (7 formats → 1 alert schema) ──► LangGraph Orchestrator Hub
                 (Auto L1/L2 · Human Approval L3 · Dry-Run)
 ```
 
+### Bounded Autonomy & Policy Tiers (`backend/soc/policy.py`)
+
+| Tier | Mode | Actions | Guardrails |
+|---|---|---|---|
+| **Level 1** | Autonomous (when `autonomy: true`) | `apply_virtual_patch`, `close_port`, `restore_bucket_policy` | Reversible preventive fixes |
+| **Level 2** | Conditional autonomous | `block_domain`, `block_ip`, `disable_access_key`, `isolate_host`, `quarantine_email`, `revoke_sessions`, `rotate_credentials` | Requires confidence `≥ threshold`, non-critical asset, and under hourly cap |
+| **Level 3** | Always human-approved | `apply_patch`, `cmdb_reconcile`, `disable_account`, `enable_account`, `rebuild_host`, `remove_role`, `reset_password`, `suppress_rule` | Paused in approval queue; `protected_identities` are never auto-disabled |
+
+### Core Technical Modules
+
+- **Orchestration & Agents** (`backend/soc/agents/`) — `LangGraphOrchestrator` hub with SQLite checkpointing (plus standard `Orchestrator` fallback), 12 core long-lived agents, 5 preventive agents, and 10 time-boxed short-lived specialist types.
+- **Discovery & Knowledge Graph** (`backend/soc/discovery.py`, `backend/soc/knowledge_graph.py`, `backend/soc/preventive.py`) — Multi-domain asset discovery, local host listening-port scan, contextual risk scoring `R = f(V, E, P, B, I, C)`, and crown-jewel attack chain computation.
+- **Identity Behaviour & Attack Paths** (`backend/soc/identity_paths.py`, `backend/soc/identity_response.py`) — Baselines identities from Azure Activity Logs, Windows logons, and Entra sign-ins; joins departures with RBAC roles and vulnerabilities; supports reversible `disable_account` / `enable_account` actions.
+- **Network Defence** (`backend/soc/netflow.py`) — Parses Azure VNet flow logs or pushed flow JSON to flag port sweeps, admin-port probing, new lateral paths, beaconing, and egress spikes.
+- **Multi-Account Onboarding & Scoping** (`backend/soc/onboarding.py`, `backend/soc/account_scope.py`, `onboarding.html`) — Connects Azure subscriptions via app registration (client secrets encrypted with Windows DPAPI where available) and scopes console views per subscription.
+- **Frontend Console & Welcome Tour** (`index.html`, `frontend/`) — Zero-build React 18 + HTM interface with two scripted demo tenants, **Live backend** mode, real-time SSE event stream, and an animated Welcome tour (`#welcome`).
+- **Log Forwarders** (`forwarders/`) — Deployment adapters for AWS Lambda, Azure Functions, Fluent Bit, and Vector.
+
+> **LLM safety boundary:** Optional model reasoning (Anthropic / Vertex AI / NVIDIA NIM) only enriches agent assessments. Alerts are treated as untrusted data, responses follow fixed schemas, and the model cannot suppress alerts, lower severity, grant verification passes, or execute actions directly.
+
 ---
 
-## Quick Start
+## 5. Quick Start
 
-### 1. Prerequisites
+### Prerequisites
 - **Python 3.10+** (tested on Python 3.12)
-- *(Optional)* Cloud credentials (Azure app registration / AWS read-only role)
-- *(Optional)* LLM API key (`NVIDIA_API_KEY` or `ANTHROPIC_API_KEY`) for model-assisted reasoning; without a key, agents run deterministically on fixed rules.
+- *(Optional)* Azure app registration or AWS read-only role
+- *(Optional)* `NVIDIA_API_KEY` or `ANTHROPIC_API_KEY` for LLM-assisted reasoning (runs deterministically on fixed rules when unset)
 
-### 2. Install Dependencies
+### Install & Run
 
 ```bash
 pip install -r backend/requirements.txt
-```
-
-Core packages in [`backend/requirements.txt`](backend/requirements.txt): `langgraph`, `langgraph-checkpoint-sqlite`, `networkx`, `anthropic[vertex]`, `boto3`, and `azure-identity`.
-
-### 3. Run the Application
-
-```bash
 python backend/run.py
 ```
 
-By default, the backend binds to `http://127.0.0.1:8787` and serves both the API and the UI:
+By default, the server binds to `http://127.0.0.1:8787` and serves both the API and UI:
 
 | URL | Page |
 |---|---|
@@ -79,42 +125,27 @@ By default, the backend binds to `http://127.0.0.1:8787` and serves both the API
 | `http://127.0.0.1:8787/demo` | Preventive SOC demo |
 | `http://127.0.0.1:8787/` | Live backend state page |
 
-> On Windows, you can also run [`start_demo.cmd`](start_demo.cmd) (pass `--fresh` to wipe `backend/data` and start clean).
+> On Windows, you can also run [`start_demo.cmd`](start_demo.cmd) (`--fresh` resets `backend/data`).
 
-### 4. Send Sample Alerts *(Optional)*
-
-```bash
-python backend/tools/send_test_alerts.py
-```
-
-To run the frontend separately as a static server instead:
+### Optional: Send Sample Alerts or Serve Frontend Separately
 
 ```bash
-python -m http.server 4173
-# Open http://localhost:4173
+python backend/tools/send_test_alerts.py   # push labelled sample alerts
+python -m http.server 4173                 # optional static console at http://localhost:4173
 ```
 
 ---
 
-## Configuration
+## 6. Configuration & Key API Endpoints
 
-Main configuration lives in [`backend/config.json`](backend/config.json) (override with the `SOC_CONFIG` environment variable):
+Edit [`backend/config.json`](backend/config.json) (or point `SOC_CONFIG` at a separate local file):
 
-- `port` / `bind` — HTTP listen address (defaults to `127.0.0.1:8787`).
+- `port` / `bind` — HTTP listen address (default `127.0.0.1:8787`).
 - `engine` — `langgraph` (default) or `standard`.
-- `autonomy` / `execute` — Toggle autonomous execution and global live mode (`execute` defaults to `false`).
-- `live_actions` / `protected_identities` — Per-action live opt-in and accounts excluded from automated disable.
-- `llm` — Provider (`auto`, `nvidia`, `anthropic`, `vertex`) and model names.
-- `azure` / `aws` / `network` — Connector and VNet flow-log settings.
+- `autonomy` / `execute` — Enable autonomous rules and global live actions (`execute` defaults to `false`).
+- `live_actions` / `protected_identities` — Per-action live opt-in and accounts excluded from auto-disable.
+- `llm` / `azure` / `aws` / `network` — Provider, connector, and VNet flow-log settings.
 - `SOC_API_TOKEN` *(env var)* — Require `Authorization: Bearer <token>` on all `POST` endpoints.
-
-> **Important:** Never commit API keys or secrets. `credentials.json`, `.env`, `keys.json`, and `backend/data/` are ignored in [`.gitignore`](.gitignore).
-
-For full API routes, connector setup, and log forwarders, see [`backend/README.md`](backend/README.md) and [`forwarders/README.md`](forwarders/README.md).
-
----
-
-## Key API Endpoints
 
 | Method & Path | Purpose |
 |---|---|
@@ -135,17 +166,19 @@ For full API routes, connector setup, and log forwarders, see [`backend/README.m
 | `POST /api/autonomy` | Pause or resume autonomous actions |
 | `GET /api/stream` | Server-Sent Events (SSE) live update stream |
 
+See [`backend/README.md`](backend/README.md), [`forwarders/README.md`](forwarders/README.md), and [`docs/AZURE_AUTONOMOUS_SECURITY_BLUEPRINT.md`](docs/AZURE_AUTONOMOUS_SECURITY_BLUEPRINT.md) for deeper setup details.
+
 ---
 
-## Project Structure
+## 7. Project Structure
 
 ```text
 .
-├── index.html               # Single-file entry for the React 18 + HTM console
-├── onboarding.html          # Standalone Azure onboarding page
+├── index.html               # Entry point for the React 18 + HTM console
+├── onboarding.html          # Standalone Azure onboarding UI
 ├── start_demo.cmd           # Windows launcher (--fresh to reset state)
 ├── frontend/
-│   ├── App.js               # Main console shell, routing, live polling, account scope
+│   ├── App.js               # Shell, routing, live polling, account scope
 │   ├── components/          # Reusable UI, AccountSwitcher, AgentFlow, KG visualizers
 │   ├── views/               # Console views, LandingSite, WelcomeTour, Behaviour, Paths
 │   ├── lib/                 # API client, HTM/React bindings, formatting, icons
@@ -153,10 +186,10 @@ For full API routes, connector setup, and log forwarders, see [`backend/README.m
 │   └── tour.css             # Welcome tour theme & flow animations
 ├── backend/
 │   ├── run.py               # Backend entry point
-│   ├── config.json          # Runtime configuration
+│   ├── config.json          # Runtime configuration (placeholders only)
 │   ├── requirements.txt     # Python dependencies
 │   ├── soc/                 # API, LangGraph hub, agents, connectors, policy, KG, onboarding
-│   └── tools/               # Test alert sender & Azure end-to-end helper
+│   └── tools/               # Test alert sender & Azure E2E test suite
 ├── forwarders/              # AWS Lambda, Azure Function, Fluent Bit, and Vector forwarders
 ├── docs/                    # Architecture blueprints
 ├── LICENSE                  # GNU AGPL-3.0 License
@@ -166,11 +199,11 @@ For full API routes, connector setup, and log forwarders, see [`backend/README.m
 
 ---
 
-## Current Status & Security Notes
+## 8. Current Status & Security Notes
 
 - **Verified locally (no cloud account required):** LangGraph orchestrator, all rule-mode agents, policy engine, approvals, SQLite audit log, local host discovery, CISA KEV refresh, REST API, SSE stream, Welcome tour, and interactive console.
-- **Requires credentials / live setup:** Cloud connectors (Azure/AWS), Entra sign-in polling, live account disable/enable, and LLM reasoning (falls back cleanly to fixed rules when off).
-- **Security boundary:** The server binds to `127.0.0.1` by default. Set `SOC_API_TOKEN` before exposing write endpoints beyond localhost; read endpoints are unauthenticated and should be placed behind an authenticating reverse proxy in shared environments.
+- **Requires credentials / live setup:** Azure/AWS connectors, Entra sign-in polling, live account disable/enable, and LLM reasoning (falls back to fixed rules when off).
+- **Security boundary:** Binds to `127.0.0.1` by default. Set `SOC_API_TOKEN` before exposing write endpoints beyond localhost, and put read endpoints behind an authenticating reverse proxy. See [`SECURITY.md`](SECURITY.md).
 - **Placeholder names:** "Forewarn", "Meridian Bank", and "Asteria Retail" are placeholders.
 
 ---
