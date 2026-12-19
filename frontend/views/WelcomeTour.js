@@ -54,6 +54,64 @@ function SvgIcon({ name, x, y, size = 16 }) {
   `;
 }
 
+// Track OS reduced-motion preference so SVG <animateMotion> packets stop too.
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e) => setReduced(e.matches);
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else if (mq.removeListener) mq.removeListener(onChange);
+    };
+  }, []);
+  return reduced;
+}
+
+// Duration (seconds) tuned per edge tone so every flow feels purposeful and alive.
+const PACKET_DUR = {
+  flow: 2.6,
+  vuln: 2.8,
+  ident: 3.0,
+  path: 2.0,
+  threat: 2.1,
+  ok: 2.3,
+  crit: 3.0,
+  learn: 3.8,
+};
+
+// Glowing packet(s) riding smoothly along an SVG path from source to arrow tip.
+function FlowPackets({ pathId, tone, count = 1, dur, delay = 0, reduced }) {
+  if (reduced) return null;
+  const seconds = dur || PACKET_DUR[tone] || 2.6;
+  const items = [];
+  for (let k = 0; k < count; k++) {
+    const begin = -(delay + (k * seconds) / count);
+    items.push(html`
+      <g key=${k} className="f-packet">
+        <circle className="f-packet-halo" r="6.5" />
+        <circle className="f-packet-dot" r="3" />
+        <animateMotion
+          dur=${`${seconds.toFixed(2)}s`}
+          begin=${`${begin.toFixed(2)}s`}
+          repeatCount="indefinite"
+          calcMode="linear"
+        >
+          <mpath href=${`#${pathId}`} />
+        </animateMotion>
+      </g>
+    `);
+  }
+  return items;
+}
+
 
 const KILL_CHAIN = [
   ['map', 'Exposure builds', 'Misconfigurations, unpatched software, unused privileges'],
@@ -192,7 +250,7 @@ const PA_TONES = [
   ['ok', 'Blocked · protected'],
 ];
 
-function PreventionMap() {
+function PreventionMap({ reduced }) {
   return html`
     <svg className="flow-svg pa-svg" viewBox="0 0 1290 540" role="img" aria-label="Architecture: asset data from cloud, identity, endpoint, CMDB, network and scanner sources feeds asset discovery; discovery yields vulnerability findings and identity behaviour; the knowledge graph pairs them into attack paths; a live signal is predicted along a path; the path is blocked before it reaches the crown jewel">
       <defs>
@@ -214,11 +272,17 @@ function PreventionMap() {
         <text x="30" y="56">Where asset data comes from</text>
       </g>
       ${PA_SOURCES.map(
-        ([ic, t, s], i) => html`
-          <g key=${t} className="f-edge tn-flow">
-            <path d=${`M238,${PA_SY[i]} C292,${PA_SY[i]} 270,${PY} ${DX - PG},${PY}`} markerEnd=${i === 3 ? 'url(#pa-flow)' : null} />
-          </g>
-        `
+        ([ic, t, s], i) => {
+          const d = `M238,${PA_SY[i]} C292,${PA_SY[i]} 270,${PY} ${DX - PG},${PY}`;
+          const pid = `pa-src-${i}`;
+          return html`
+            <g key=${t} className="f-edge tn-flow">
+              <path className="f-track" d=${d} />
+              <path id=${pid} className="f-dash" d=${d} markerEnd=${i === 3 ? 'url(#pa-flow)' : null} />
+              <${FlowPackets} pathId=${pid} tone="flow" count=${1} dur=${2.9} delay=${i * 0.42} reduced=${reduced} />
+            </g>
+          `;
+        }
       )}
       ${PA_SOURCES.map(
         ([ic, t, s], i) => html`
@@ -240,13 +304,18 @@ function PreventionMap() {
       </g>
 
       ${PA_EDGES.map(
-        (e, i) => html`
-          <g key=${i} className=${`f-edge tn-${e.tone}`}>
-            <path d=${e.d} markerEnd=${`url(#pa-${e.tone})`} />
-            ${e.pip ? html`<circle className="f-pip" cx=${e.pip[0]} cy=${e.pip[1]} r="4" />` : null}
-            ${e.label ? html`<text x=${e.lx} y=${e.ly} textAnchor=${e.anchor || 'start'}>${e.label}</text>` : null}
-          </g>
-        `
+        (e, i) => {
+          const pid = `pa-e-${i}`;
+          return html`
+            <g key=${i} className=${`f-edge tn-${e.tone}`}>
+              <path className="f-track" d=${e.d} />
+              <path id=${pid} className="f-dash" d=${e.d} markerEnd=${`url(#pa-${e.tone})`} />
+              ${reduced && e.pip ? html`<circle className="f-pip" cx=${e.pip[0]} cy=${e.pip[1]} r="4" />` : null}
+              <${FlowPackets} pathId=${pid} tone=${e.tone} count=${1} delay=${i * 0.37} reduced=${reduced} />
+              ${e.label ? html`<text x=${e.lx} y=${e.ly} textAnchor=${e.anchor || 'start'}>${e.label}</text>` : null}
+            </g>
+          `;
+        }
       )}
 
       ${PA_NODES.map((n) => {
@@ -254,7 +323,7 @@ function PreventionMap() {
         return html`
           <g key=${n.id} className=${`f-node tn-${n.tone}`}>
             <title>${n.info}</title>
-            ${n.glow ? html`<circle cx=${n.x} cy=${n.y} r=${r + 34} fill="url(#pa-glow)" />` : null}
+            ${n.glow ? html`<circle className="f-glow-pulse" cx=${n.x} cy=${n.y} r=${r + 34} fill="url(#pa-glow)" />` : null}
             <circle className="f-dot" cx=${n.x} cy=${n.y} r=${r} />
             ${n.ring2 ? html`<circle className="f-ring2" cx=${n.x} cy=${n.y} r=${r - 6} />` : null}
             <${SvgIcon} name=${n.icon} x=${n.x - 13} y=${n.y - 13} size=${26} />
@@ -273,7 +342,7 @@ function PreventionMap() {
   `;
 }
 
-function PathSection() {
+function PathSection({ reduced }) {
   return html`
     <section className="tv" id="path" data-sec="path">
       <div className="tv-head">
@@ -287,7 +356,7 @@ function PathSection() {
         </p>
       </div>
       <div className="glass flow-card">
-        <${PreventionMap} />
+        <${PreventionMap} reduced=${reduced} />
         <div className="flow-legend">
           ${PA_TONES.map(([t, label]) => html`<span key=${t}><i className=${`tn-${t}`}></i>${label}</span>`)}
         </div>
@@ -305,7 +374,7 @@ const OUTCOMES = [
   ['kb', 'violet', 'Verified, then learned', 'An independent agent checks the fix held; the case becomes a pattern that sharpens the next triage.'],
 ];
 
-function StaticFlowchart() {
+function StaticFlowchart({ reduced }) {
   return html`
     <svg className="flow-svg" viewBox="0 0 1120 618" role="img" aria-label="Flowchart: a signal is normalized, routed by the orchestrator, triaged, investigated by specialist agents, scored, decided by policy, acted on or sent for approval, verified, and learned from">
       <defs>
@@ -327,20 +396,26 @@ function StaticFlowchart() {
         <text x=${X[5] + 60} y=${Y3 + 4} textAnchor="end">3 · Act, verify, learn</text>
       </g>
       ${FLOW_EDGES.map(
-        (e) => html`
-          <g key=${e.a + e.b} className=${`f-edge tn-${e.tone}`}>
-            <path d=${e.d} markerEnd=${`url(#fa-${e.tone})`} />
-            ${e.tone !== 'flow' ? html`<circle className="f-pip" cx=${e.mx} cy=${e.my} r="4" />` : null}
-            ${e.label ? html`<text x=${e.lx} y=${e.ly} textAnchor=${e.anchor || 'middle'}>${e.label}</text>` : null}
-          </g>
-        `
+        (e, i) => {
+          const pid = `fl-e-${i}`;
+          const isLoop = e.a === 'n14' && e.b === 'n3';
+          return html`
+            <g key=${e.a + e.b} className=${`f-edge tn-${e.tone}`}>
+              <path className="f-track" d=${e.d} />
+              <path id=${pid} className="f-dash" d=${e.d} markerEnd=${`url(#fa-${e.tone})`} />
+              ${reduced && e.tone !== 'flow' ? html`<circle className="f-pip" cx=${e.mx} cy=${e.my} r="4" />` : null}
+              <${FlowPackets} pathId=${pid} tone=${e.tone} count=${isLoop ? 2 : 1} dur=${isLoop ? 4.8 : undefined} delay=${i * 0.31} reduced=${reduced} />
+              ${e.label ? html`<text x=${e.lx} y=${e.ly} textAnchor=${e.anchor || 'middle'}>${e.label}</text>` : null}
+            </g>
+          `;
+        }
       )}
       ${Object.entries(FLOW_NODES).map(([id, n]) => {
         const cls = `f-node tn-${NODE_TONE[id]} ${n.kind || 'step'}`;
         return html`
           <g key=${id} className=${cls}>
             <title>${n.info}</title>
-            ${GLOW.has(id) ? html`<circle cx=${n.x} cy=${n.y} r=${R + 30} fill="url(#f-glow)" />` : null}
+            ${GLOW.has(id) ? html`<circle className="f-glow-pulse" cx=${n.x} cy=${n.y} r=${R + 30} fill="url(#f-glow)" />` : null}
             <circle className="f-dot" cx=${n.x} cy=${n.y} r=${R} />
             ${n.kind === 'decision' ? html`<circle className="f-ring2" cx=${n.x} cy=${n.y} r=${R - 6} />` : null}
             <${SvgIcon} name=${n.icon} x=${n.x - 13} y=${n.y - 13} size=${26} />
@@ -353,7 +428,7 @@ function StaticFlowchart() {
   `;
 }
 
-function HowSection() {
+function HowSection({ reduced }) {
   return html`
     <section className="tv" id="how" data-sec="how">
       <div className="tv-head">
@@ -367,7 +442,7 @@ function HowSection() {
         </p>
       </div>
       <div className="glass flow-card">
-        <${StaticFlowchart} />
+        <${StaticFlowchart} reduced=${reduced} />
         <div className="flow-legend">
           ${FLOW_TONES.map(([t, label]) => html`<span key=${t}><i className=${`tn-${t}`}></i>${label}</span>`)}
           <span><i className="tn-dec"></i>Decision</span>
@@ -671,7 +746,8 @@ const SECTIONS = [
 
 export function WelcomeTour({ theme, onToggleTheme, onOpenApp, onOpenSite }) {
   const rootRef = useRef(null);
-  const [active, setActive] = useState('how');
+  const [active, setActive] = useState('path');
+  const reduced = useReducedMotion();
 
   // Highlight the section in view.
   useEffect(() => {
@@ -740,8 +816,8 @@ export function WelcomeTour({ theme, onToggleTheme, onOpenApp, onOpenSite }) {
       </header>
 
       <main className="t-main">
-        <${PathSection} />
-        <${HowSection} />
+        <${PathSection} reduced=${reduced} />
+        <${HowSection} reduced=${reduced} />
         <${DataSection} />
         <${WhySection} onOpenApp=${onOpenApp} />
       </main>

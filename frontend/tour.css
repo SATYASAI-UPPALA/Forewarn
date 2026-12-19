@@ -122,14 +122,29 @@
 #tour .flow-legend span { display: inline-flex; align-items: center; gap: 8px; }
 #tour .flow-legend i { width: 9px; height: 9px; border-radius: 50%; background: var(--tn); }
 #tour .f-zones text { font: 600 11.5px var(--mono); fill: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
-#tour .f-edge path { fill: none; stroke: var(--tn); stroke-width: 1.8; stroke-dasharray: 5 6; stroke-linecap: round; }
-#tour .f-edge.tn-flow path { stroke-dasharray: 4 6; }
+#tour .f-edge .f-track { fill: none; stroke: var(--tn); stroke-width: 1.6; stroke-opacity: .18; stroke-linecap: round; }
+#tour .f-edge .f-dash { fill: none; stroke: var(--tn); stroke-width: 2; stroke-dasharray: 5 6; stroke-linecap: round; animation: t-dash-11 1.15s linear infinite; }
+#tour .f-edge.tn-flow .f-dash { stroke-dasharray: 4 6; animation: t-dash-10 1.25s linear infinite; }
+#tour .f-edge.tn-path .f-dash, #tour .f-edge.tn-threat .f-dash { animation-duration: .85s; stroke-width: 2.2; }
+#tour .f-edge.tn-ok .f-dash { animation-duration: 1.0s; }
+#tour .f-edge.tn-vuln .f-dash { animation-duration: 1.15s; }
+#tour .f-edge.tn-ident .f-dash { animation-duration: 1.2s; }
+#tour .f-edge.tn-crit .f-dash { animation-duration: 1.35s; }
+#tour .f-edge.tn-learn .f-dash { animation-duration: 1.55s; }
 #tour .f-edge .f-pip { fill: var(--tn); stroke: var(--panel); stroke-width: 2.5; }
+#tour .f-packet { pointer-events: none; }
+#tour .f-packet-halo { fill: var(--tn); opacity: .28; }
+#tour .f-packet-dot { fill: var(--tn); stroke: var(--panel); stroke-width: 1.4; }
 #tour .f-edge text { font: 600 13px var(--ui); fill: var(--tn); paint-order: stroke; stroke: var(--panel); stroke-width: 6px; stroke-linejoin: round; }
 #tour .fa { fill: none; stroke: var(--tn); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #tour .f-node .f-dot { fill: color-mix(in srgb, var(--text) 3%, var(--panel)); stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.4; }
 #tour .f-node:not(.tn-flow) .f-dot { fill: color-mix(in srgb, var(--tn) 7%, var(--panel)); stroke: color-mix(in srgb, var(--tn) 70%, transparent); stroke-width: 1.6; }
-#tour .f-node .f-ring2 { fill: none; stroke: color-mix(in srgb, var(--tn) 35%, transparent); stroke-width: 1; stroke-dasharray: 3 4; }
+#tour .f-node .f-ring2 { fill: none; stroke: color-mix(in srgb, var(--tn) 42%, transparent); stroke-width: 1.1; stroke-dasharray: 3 4; transform-box: fill-box; transform-origin: center; animation: t-spin-slow 18s linear infinite; }
+#tour .f-glow-pulse { transform-box: fill-box; transform-origin: center; animation: t-glow-pulse 2.8s ease-in-out infinite; }
+@keyframes t-dash-11 { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -22; } }
+@keyframes t-dash-10 { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -20; } }
+@keyframes t-spin-slow { to { transform: rotate(360deg); } }
+@keyframes t-glow-pulse { 0%, 100% { opacity: .65; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.06); } }
 #tour .f-node .svg-ic { color: var(--strong); }
 #tour .f-node .svg-ic path { stroke-width: 1.7; }
 #tour .glow-0 { stop-color: #10B981; stop-opacity: .32; }
@@ -146,13 +161,19 @@
 #tour .arrivals { display: flex; flex-wrap: wrap; gap: 8px; }
 #tour .arr { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 99px; font-size: 13px; color: var(--muted); background: var(--glass-2); border: 1px solid var(--glass-line); }
 #tour .arr b { color: var(--strong); }
-#tour .arr i { width: 16px; height: 4px; border-radius: 4px; background: var(--c); }
+#tour .arr i { position: relative; width: 18px; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--c) 28%, transparent); overflow: hidden; }
+#tour .arr i::after { content: ""; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--c) 50%, transparent); transform: translateX(-100%); animation: t-shimmer 1.8s ease-in-out infinite; }
+#tour .arr-push i::after { animation-duration: 1.1s; }
+#tour .arr-pull i::after { animation-duration: 2.0s; }
+#tour .arr-intel i::after { animation-duration: 3.2s; }
 #tour .arr-push, #tour .bd-push { --c: var(--blue); }
 #tour .arr-pull, #tour .bd-pull { --c: var(--teal); }
 #tour .arr-intel, #tour .bd-intel { --c: var(--s-anomaly); }
 #tour .data-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) 34px minmax(0, 1fr); gap: 10px; align-items: stretch; }
 #tour .flow-arrow { display: grid; place-items: center; color: var(--blue); }
-#tour .flow-arrow .ti { width: 28px; height: 28px; stroke-width: 2.4; }
+#tour .flow-arrow .ti { width: 28px; height: 28px; stroke-width: 2.4; animation: t-arrow-flow 1.4s ease-in-out infinite; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 45%, transparent)); }
+@keyframes t-arrow-flow { 0%, 100% { transform: translateX(-4px); opacity: .6; } 50% { transform: translateX(4px); opacity: 1; } }
+@keyframes t-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 #tour .src-card, #tour .id-card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 #tour .src-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 #tour .src-col { display: flex; flex-direction: column; gap: 12px; }
@@ -222,9 +243,12 @@
 #tour .gap-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 #tour .chain { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 16px 0 6px; }
 #tour .chain-track { position: absolute; left: 10%; right: 10%; top: 21px; height: 3px; border-radius: 3px; background: var(--glass-line); overflow: hidden; }
-#tour .chain-track i { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 3px; background: linear-gradient(90deg, var(--teal), var(--blue), var(--s-predictive)); transition: left .8s cubic-bezier(.2, .7, .2, 1); }
+#tour .chain-track i { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 3px; overflow: hidden; background: linear-gradient(90deg, var(--teal), var(--blue), var(--s-predictive)); transition: left .8s cubic-bezier(.2, .7, .2, 1); }
+#tour .chain-track i::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .85), transparent); animation: t-chain-flow 2.0s linear infinite; }
 #tour .chain.is-f .chain-track i { left: 0; }
 #tour .chain.is-t .chain-track i { left: 50%; background: linear-gradient(90deg, var(--s-suspected), var(--s-confirmed)); }
+#tour .chain.is-t .chain-track i::after { animation-duration: 1.5s; }
+@keyframes t-chain-flow { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 #tour .chain-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; opacity: .38; transition: opacity .5s calc(var(--i) * 80ms); }
 #tour .chain-step.cov { opacity: 1; }
 #tour .chain-dot { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; margin-bottom: 4px; background: var(--panel); border: 1px solid var(--glass-line); color: var(--muted); transition: all .5s calc(var(--i) * 80ms); }
@@ -282,4 +306,5 @@ html[data-theme="light"] #tour .chain-track { background: rgba(15, 23, 42, .08);
 
 @media (prefers-reduced-motion: reduce) {
   #tour *, #tour *::before, #tour *::after { animation: none !important; transition: none !important; }
+  #tour .f-packet { display: none !important; }
 }
