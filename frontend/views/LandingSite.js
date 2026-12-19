@@ -2,6 +2,7 @@ import { html } from '../lib/html.js';
 import { BrandMark, Icon } from '../lib/icons.js';
 import { CAPS } from '../data/demoData.js';
 import { HeroReplay } from '../components/HeroReplay.js';
+import { onboardingHref } from '../components/AccountSwitcher.js';
 
 export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour }) {
   return html`
@@ -17,7 +18,7 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
             <a href="#before">Preemptive defence</a>
             <a href="#loops">How it works</a>
             <a href="#arch">Architecture</a>
-            <a href="onboarding.html">Onboard</a>
+            <a href=${onboardingHref()}>Onboard</a>
             <button className="theme-btn" onClick=${onToggleTheme} aria-label=${`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
               <${Icon} name=${theme === 'light' ? 'moon' : 'sun'} />
               ${theme === 'light' ? 'Dark mode' : 'Light mode'}
