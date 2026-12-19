@@ -30,6 +30,8 @@ def main():
         cfg['db'] = os.path.join(HERE, cfg.get('db', 'data/soc.db'))
     if os.environ.get('PORT'):
         cfg['port'] = int(os.environ['PORT'])
+    if os.environ.get('BIND'):
+        cfg['bind'] = os.environ['BIND']
     hub = build_hub(cfg)
     from soc.onboarding import Onboarding
     hub.onboarding = Onboarding(hub).restore_async()

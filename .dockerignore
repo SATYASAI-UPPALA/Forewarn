@@ -1,0 +1,15 @@
+.git
+.github
+.claude
+__pycache__
+**/__pycache__
+*.py[cod]
+backend/data
+.env
+*.env
+credentials.json
+keys.json
+data.txt
+docs
+forwarders
+start_demo.cmd
