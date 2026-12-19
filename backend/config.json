@@ -8,10 +8,7 @@
   "autonomy": true,
   "execute": false,
   "live_actions": ["disable_account", "enable_account"],
-  "protected_identities": [
-    "admin@example.onmicrosoft.com",
-    "admin@example.com"
-  ],
+  "protected_identities": [],
   "min_confidence_for_auto": 0.7,
   "max_auto_actions_per_hour": 20,
   "max_short_lived": 8,
@@ -38,5 +35,5 @@
   },
   "aws": { "enabled": "auto", "region": null },
   "network": { "azure_flow_logs": true, "flow_log_storage_account": null, "poll_seconds": 30, "raise_alerts": true },
-  "azure": { "enabled": true, "subscription_id": "00000000-0000-0000-0000-000000000000" }
+  "azure": { "enabled": false, "subscription_id": null }
 }
