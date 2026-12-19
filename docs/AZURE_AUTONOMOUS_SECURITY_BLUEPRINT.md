@@ -66,22 +66,22 @@ flowchart LR
 
 | Architectural Agent | Forewarn Implementation | Mode / Lifecycle | Core Inputs & Outputs |
 | --- | --- | --- | --- |
-| **1. Asset Discovery Agent** | `AssetTelemetryAgent` ([longlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/longlived.py)) + [discovery.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/discovery.py) | Proactive, continuous | Enumerates 8 hybrid domains (`IT`, `Cloud/SaaS`, `EASM`, `Identities`, `OT/IoT`, `AI`, `Data`, `Code/SBOM`), infers owners, flags shadow/orphan drift, queues HITL CMDB approvals |
-| **2. Vulnerability Intelligence Agent** | `VulnExposureAgent` ([longlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/longlived.py)) + `ExposureValidationAgent` ([shortlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/shortlived.py)) | Proactive + per-finding | Ingests Defender Assessments, NSGs, AI Foundry `publicNetworkAccess`/`disableLocalAuth`, Storage posture & CVEs; scores with `R = f(V,E,P,B,I,C)` |
-| **3. Behavioural Attack Intelligence Agent** | `IdentityBehaviourAgent` ([longlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/longlived.py)) + Runtime/Network Specialists ([shortlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/shortlived.py)) | Proactive + reactive | Tracks 30-day identity/host baselines, detects impossible travel, anomalous Azure Activity RBAC mutations, and zero-CVE runtime shell anomalies |
-| **4. Knowledge Graph Intelligence Agent** | [knowledge_graph.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/knowledge_graph.py) + [KnowledgeGraphViz.js](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/frontend/components/KnowledgeGraphViz.js) | Continuous graph sync | Builds connected Asset/Identity/Vulnerability/MITRE Technique/Case/Crown-Jewel graph; exposes `query_entity_context()` to all agents |
-| **5. Attack Path Prediction Agent** | `AttackPathAgent` ([longlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/longlived.py)) + [AttackPathsView.js](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/frontend/views/AttackPathsView.js) | Proactive | Computes shortest multi-hop paths from exposed edges/findings/actors to Crown Jewels & ranks single choke points |
+| **1. Asset Discovery Agent** | `AssetTelemetryAgent` ([longlived.py](../backend/soc/agents/longlived.py)) + [discovery.py](../backend/soc/discovery.py) | Proactive, continuous | Enumerates 8 hybrid domains (`IT`, `Cloud/SaaS`, `EASM`, `Identities`, `OT/IoT`, `AI`, `Data`, `Code/SBOM`), infers owners, flags shadow/orphan drift, queues HITL CMDB approvals |
+| **2. Vulnerability Intelligence Agent** | `VulnExposureAgent` ([longlived.py](../backend/soc/agents/longlived.py)) + `ExposureValidationAgent` ([shortlived.py](../backend/soc/agents/shortlived.py)) | Proactive + per-finding | Ingests Defender Assessments, NSGs, AI Foundry `publicNetworkAccess`/`disableLocalAuth`, Storage posture & CVEs; scores with `R = f(V,E,P,B,I,C)` |
+| **3. Behavioural Attack Intelligence Agent** | `IdentityBehaviourAgent` ([longlived.py](../backend/soc/agents/longlived.py)) + Runtime/Network Specialists ([shortlived.py](../backend/soc/agents/shortlived.py)) | Proactive + reactive | Tracks 30-day identity/host baselines, detects impossible travel, anomalous Azure Activity RBAC mutations, and zero-CVE runtime shell anomalies |
+| **4. Knowledge Graph Intelligence Agent** | [knowledge_graph.py](../backend/soc/knowledge_graph.py) + [KnowledgeGraphViz.js](../frontend/components/KnowledgeGraphViz.js) | Continuous graph sync | Builds connected Asset/Identity/Vulnerability/MITRE Technique/Case/Crown-Jewel graph; exposes `query_entity_context()` to all agents |
+| **5. Attack Path Prediction Agent** | `AttackPathAgent` ([longlived.py](../backend/soc/agents/longlived.py)) + [AttackPathsView.js](../frontend/views/AttackPathsView.js) | Proactive | Computes shortest multi-hop paths from exposed edges/findings/actors to Crown Jewels & ranks single choke points |
 | **6. Predictive Attack Prevention & Response Agent** | `HardeningAgent` + `ZeroDayMitigationAgent` + `ContainmentAgent` + `PatchPlannerAgent` | Tiered autonomous (Level 1–3) | Enforces reversible Level 1/2 virtual patches, NSG/storage fixes, and queues Level 3 HITL rebuilds/patches |
-| **7. Threat Intelligence Agent** | `ThreatIntelAgent` ([longlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/longlived.py)) | Scheduled 6h | Syncs CISA KEV catalog, FIRST EPSS scores, and MITRE ATT&CK rules into Knowledge Graph & findings |
-| **8. Security Validation Agent** | `VerificationAgent` ([shortlived.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/agents/shortlived.py)) | Independent post-action | Verifies containment held, triggers Knowledge Graph path recalculation (`E2E-12`), and detects regressions |
-| **9. Governance & Audit Agent** | `Policy` + `Gateway` ([policy.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/policy.py)) + `KnowledgeBaseAgent` + `FalsePositiveAgent` | Deterministic + audit | Logs every decision, confidence, approval, denial, dry-run/live execution, and KB lesson |
+| **7. Threat Intelligence Agent** | `ThreatIntelAgent` ([longlived.py](../backend/soc/agents/longlived.py)) | Scheduled 6h | Syncs CISA KEV catalog, FIRST EPSS scores, and MITRE ATT&CK rules into Knowledge Graph & findings |
+| **8. Security Validation Agent** | `VerificationAgent` ([shortlived.py](../backend/soc/agents/shortlived.py)) | Independent post-action | Verifies containment held, triggers Knowledge Graph path recalculation (`E2E-12`), and detects regressions |
+| **9. Governance & Audit Agent** | `Policy` + `Gateway` ([policy.py](../backend/soc/policy.py)) + `KnowledgeBaseAgent` + `FalsePositiveAgent` | Deterministic + audit | Logs every decision, confidence, approval, denial, dry-run/live execution, and KB lesson |
 
 ---
 
 ## 3. Contextual Risk Scoring & Canonical Knowledge Graph Schema
 
 ### Contextual Risk Model (`R = f(V, E, P, B, I, C)`)
-Implemented in `compute_contextual_risk()` inside [knowledge_graph.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/knowledge_graph.py):
+Implemented in `compute_contextual_risk()` inside [knowledge_graph.py](../backend/soc/knowledge_graph.py):
 
 $$R = \text{clamp}_{1..100}\Big((0.24V + 0.22E + 0.18P + 0.16B + 0.20I) \times (1 - 0.35C) \times 100\Big)$$
 
@@ -107,7 +107,7 @@ Every edge carries `rel`, `canonical_rel`, `provenance`, `confidence`, and `ts`:
   - Defender Alerts: `GET /subscriptions/{sub}/providers/Microsoft.Security/alerts?api-version=2022-01-01`
   - Activity Logs (14d): `GET /subscriptions/{sub}/providers/microsoft.insights/eventtypes/management/values?api-version=2015-04-01`
   - Entra RBAC Assignments: `GET /subscriptions/{sub}/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01`
-  - NSGs, Storage Accounts, Cognitive/Foundry AI Services: ARM REST endpoints in [connectors.py](file:///C:/Users/satyasai.uppala/Desktop/HotHouse-main/backend/soc/connectors.py)
+  - NSGs, Storage Accounts, Cognitive/Foundry AI Services: ARM REST endpoints in [connectors.py](../backend/soc/connectors.py)
 - **Real-Time Log Forwarder**: `forwarders/azure-function/function_app.py` pushes Entra ID, Activity, and Defender Event Hub batches into `POST /api/logs/ingest`.
 - **Execution Isolation**: The intelligence & graph engine holds **zero write roles**; live write actions require explicit registration of scoped remediation handlers in `Gateway.handlers` and `"execute": true` in `backend/config.json`.
 

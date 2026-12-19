@@ -8,7 +8,7 @@ Security fixes are provided on the latest commit of the `main` branch.
 
 If you discover a security vulnerability in Forewarn, **please do not open a public GitHub issue**.
 
-Instead, report it privately using GitHub's **Private Vulnerability Reporting** (under the repository's **Security → Advisories** tab) or contact the repository owner directly via [`SATYASAI-UPPALA/HotHouse`](https://github.com/SATYASAI-UPPALA/HotHouse).
+Instead, report it privately using GitHub's **Private Vulnerability Reporting** (under the repository's **Security → Advisories** tab) or contact the repository owner directly via [`SATYASAI-UPPALA/Forewarn`](https://github.com/SATYASAI-UPPALA/Forewarn).
 
 Please include:
 - A clear description of the issue and potential impact
