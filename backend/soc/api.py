@@ -356,8 +356,8 @@ def make_handler(hub):
                 try:
                     if not isinstance(body, dict):
                         raise ValueError('Send JSON object')
-                    u, tok = auth.setup_owner(body.get('name'), body.get('email'), body.get('password'), ip, ua)
-                    return self.send(201, {'ok': True, 'user': u}, set_cookie=cookie_header(tok, secure=self._is_secure()))
+                    u, _ = auth.setup_owner(body.get('name'), body.get('email'), body.get('password'), ip, ua)
+                    return self.send(201, {'ok': True, 'user': u, 'login_required': True})
                 except PermissionError as e:
                     return self.send(409, {'error': str(e)})
                 except ValueError as e:
@@ -381,8 +381,8 @@ def make_handler(hub):
                 try:
                     if not isinstance(body, dict):
                         raise ValueError('Send JSON object')
-                    u, tok = auth.accept_invite(body.get('code'), body.get('name'), body.get('password'), ip, ua)
-                    return self.send(201, {'ok': True, 'user': u}, set_cookie=cookie_header(tok, secure=self._is_secure()))
+                    u, _ = auth.accept_invite(body.get('code'), body.get('name'), body.get('password'), ip, ua)
+                    return self.send(201, {'ok': True, 'user': u, 'login_required': True})
                 except PermissionError as e:
                     return self.send(403, {'error': str(e)})
                 except ValueError as e:

@@ -264,6 +264,8 @@ export function App() {
 
   // Auth state (invite-only RBAC; activates once owner account is created or SOC_REQUIRE_AUTH=1)
   const [authState, setAuthState] = useState({ checked: false, setup_required: false, enforced: false, authenticated: false, user: null });
+  const [authNotice, setAuthNotice] = useState('');
+  const [authPrefillEmail, setAuthPrefillEmail] = useState('');
   const [teamOpen, setTeamOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState(inviteCodeFromHash);
 
@@ -503,17 +505,31 @@ export function App() {
     window.scrollTo(0, 0);
   };
 
-  const openAuth = (targetHash = '#login') => {
+  const openAuth = (targetHash = '#login', keepNotice = false) => {
     window.history.replaceState(null, '', targetHash);
     setInviteCode(inviteCodeFromHash());
+    if (!keepNotice) setAuthNotice('');
     setMode('auth');
     setDrawer(null);
     refreshAuth();
     window.scrollTo(0, 0);
   };
 
+  const handleRegistered = (user) => {
+    setAuthState({ checked: true, setup_required: false, enforced: true, authenticated: false, user: null });
+    setAuthPrefillEmail((user && user.email) || '');
+    setAuthNotice('Account created. Please sign in to continue.');
+    setInviteCode('');
+    toast('Account created — please sign in');
+    window.history.replaceState(null, '', '#login');
+    setMode('auth');
+    window.scrollTo(0, 0);
+  };
+
   const handleAuthenticated = (user) => {
     setAuthState({ checked: true, setup_required: false, enforced: true, authenticated: true, user });
+    setAuthNotice('');
+    setAuthPrefillEmail('');
     setInviteCode('');
     toast(`Signed in as ${user.name}`);
     openConsole('live');
@@ -850,10 +866,15 @@ export function App() {
         <${AuthScreen}
           mode=${screenMode}
           inviteCode=${inviteCode}
+          initialEmail=${authPrefillEmail}
+          notice=${authNotice}
+          setupRequired=${authState.setup_required}
           client=${client}
           theme=${theme}
           onToggleTheme=${() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
           onAuthenticated=${handleAuthenticated}
+          onRegistered=${handleRegistered}
+          onSwitchMode=${(hash) => openAuth(hash)}
           onBack=${openSite}
           onSkipDemo=${() => openConsole('t1')}
         />
@@ -886,7 +907,9 @@ export function App() {
           onOpenApp=${() => openConsole()}
           onOpenLive=${() => openConsole('live')}
           onOpenTour=${openTour}
-          onOpenLogin=${() => openAuth(authState.setup_required ? '#setup' : '#login')}
+          onOpenLogin=${() => openAuth('#login')}
+          onOpenRegister=${() => openAuth('#setup')}
+          setupRequired=${authState.setup_required}
           authUser=${authState.user}
         />
         <${Toast} message=${toastMsg} />

@@ -7,9 +7,23 @@ const ROLE_DESC = {
   owner: 'Full admin: manage team, invites, onboarding & autonomy',
 };
 
-export function AuthScreen({ mode = 'login', inviteCode = '', client, onAuthenticated, onBack, onSkipDemo, theme, onToggleTheme }) {
+export function AuthScreen({
+  mode = 'login',
+  inviteCode = '',
+  initialEmail = '',
+  notice = '',
+  setupRequired = false,
+  client,
+  onAuthenticated,
+  onRegistered,
+  onSwitchMode,
+  onBack,
+  onSkipDemo,
+  theme,
+  onToggleTheme,
+}) {
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail || '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [code, setCode] = useState(inviteCode || '');
@@ -19,7 +33,8 @@ export function AuthScreen({ mode = 'login', inviteCode = '', client, onAuthenti
   useEffect(() => {
     setCode(inviteCode || '');
     setErr('');
-  }, [mode, inviteCode]);
+    if (initialEmail) setEmail(initialEmail);
+  }, [mode, inviteCode, initialEmail]);
 
   const isSetup = mode === 'setup';
   const isInvite = mode === 'invite';
@@ -48,9 +63,21 @@ export function AuthScreen({ mode = 'login', inviteCode = '', client, onAuthenti
     setBusy(true);
     try {
       let res;
-      if (isSetup) res = await client.authSetup(name, email, password);
-      else if (isInvite) res = await client.authAcceptInvite(code, name, password);
-      else res = await client.authLogin(email, password);
+      if (isSetup) {
+        res = await client.authSetup(name, email, password);
+        setPassword('');
+        setConfirm('');
+        onRegistered && onRegistered(res.user);
+        return;
+      }
+      if (isInvite) {
+        res = await client.authAcceptInvite(code, name, password);
+        setPassword('');
+        setConfirm('');
+        onRegistered && onRegistered(res.user);
+        return;
+      }
+      res = await client.authLogin(email, password);
       onAuthenticated && onAuthenticated(res.user);
     } catch (ex) {
       setErr(ex.message || 'Authentication failed.');
@@ -132,14 +159,21 @@ export function AuthScreen({ mode = 'login', inviteCode = '', client, onAuthenti
               `
             : null}
 
+          ${notice && !err ? html`<div className="auth-ok" role="status">${notice}</div>` : null}
           ${err ? html`<div className="auth-err" role="alert">${err}</div>` : null}
 
           <button type="submit" className="btn btn-lg auth-submit" disabled=${busy}>
-            ${busy ? 'Please wait…' : isSetup ? 'Create owner account' : isInvite ? 'Create account & sign in' : 'Sign in'}
+            ${busy ? 'Please wait…' : isSetup ? 'Create owner account' : isInvite ? 'Create account' : 'Sign in'}
           </button>
         </form>
 
         <div className="auth-foot">
+          ${mode === 'login' && setupRequired && onSwitchMode
+            ? html`<button type="button" className="auth-link" onClick=${() => onSwitchMode('#setup')}>Need to set up? Register owner account</button>`
+            : null}
+          ${(isSetup || isInvite) && onSwitchMode
+            ? html`<button type="button" className="auth-link" onClick=${() => onSwitchMode('#login')}>Already have an account? Sign in</button>`
+            : null}
           ${onSkipDemo
             ? html`<button type="button" className="auth-link" onClick=${onSkipDemo}>Explore scripted demo instead</button>`
             : null}

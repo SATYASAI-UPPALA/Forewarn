@@ -4,7 +4,7 @@ import { CAPS } from '../data/demoData.js';
 import { HeroReplay } from '../components/HeroReplay.js';
 import { onboardingHref } from '../components/AccountSwitcher.js';
 
-export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour, onOpenLogin, authUser }) {
+export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour, onOpenLogin, onOpenRegister, setupRequired, authUser }) {
   return html`
     <div id="site">
       <div className="wrap">
@@ -19,6 +19,9 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
             <a href="#loops">How it works</a>
             <a href="#arch">Architecture</a>
             <a href=${onboardingHref()}>Onboard</a>
+            ${!authUser && setupRequired && onOpenRegister
+              ? html`<a href="#setup" onClick=${(e) => { e.preventDefault(); onOpenRegister(); }}>Register</a>`
+              : null}
             ${onOpenLogin
               ? html`<a href="#login" onClick=${(e) => { e.preventDefault(); onOpenLogin(); }}>${authUser ? authUser.name : 'Sign in'}</a>`
               : null}
