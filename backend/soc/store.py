@@ -24,9 +24,13 @@ CREATE TABLE IF NOT EXISTS findings(id TEXT PRIMARY KEY, ts REAL, agent TEXT, ki
   entities TEXT, detail TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS memory(agent TEXT, key TEXT, value TEXT, updated REAL, PRIMARY KEY(agent, key));
 CREATE TABLE IF NOT EXISTS alert_dedup(key TEXT PRIMARY KEY, alert_id TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE, name TEXT, role TEXT, password_hash TEXT, active INTEGER, created_at REAL, last_login REAL);
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id TEXT, created_at REAL, expires_at REAL, ip TEXT, ua TEXT);
+CREATE TABLE IF NOT EXISTS invites(code_hash TEXT PRIMARY KEY, email TEXT, role TEXT, created_by TEXT, created_at REAL, expires_at REAL, used_at REAL, used_by TEXT);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts(ts);
 CREATE INDEX IF NOT EXISTS events_case ON events(case_id);
 CREATE INDEX IF NOT EXISTS alert_dedup_ts ON alert_dedup(ts);
+CREATE INDEX IF NOT EXISTS sessions_exp ON sessions(expires_at);
 """
 JSON_COLS = {'entities', 'raw'}
 

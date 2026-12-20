@@ -4,7 +4,7 @@ import { CAPS } from '../data/demoData.js';
 import { HeroReplay } from '../components/HeroReplay.js';
 import { onboardingHref } from '../components/AccountSwitcher.js';
 
-export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour }) {
+export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpenTour, onOpenLogin, authUser }) {
   return html`
     <div id="site">
       <div className="wrap">
@@ -19,6 +19,9 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
             <a href="#loops">How it works</a>
             <a href="#arch">Architecture</a>
             <a href=${onboardingHref()}>Onboard</a>
+            ${onOpenLogin
+              ? html`<a href="#login" onClick=${(e) => { e.preventDefault(); onOpenLogin(); }}>${authUser ? authUser.name : 'Sign in'}</a>`
+              : null}
             <button className="theme-btn" onClick=${onToggleTheme} aria-label=${`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
               <${Icon} name=${theme === 'light' ? 'moon' : 'sun'} />
               ${theme === 'light' ? 'Dark mode' : 'Light mode'}

@@ -43,9 +43,13 @@ export class SocApiClient {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
-      const r = await fetch(this.baseUrl + path, { headers: this.headers(), signal: ctrl ? ctrl.signal : undefined });
+      const r = await fetch(this.baseUrl + path, { headers: this.headers(), credentials: 'include', signal: ctrl ? ctrl.signal : undefined });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      if (!r.ok) {
+        const err = new Error(data.error || `HTTP ${r.status}`);
+        err.status = r.status;
+        throw err;
+      }
       return data;
     } finally {
       if (timer) clearTimeout(timer);
@@ -57,14 +61,18 @@ export class SocApiClient {
     const r = await fetch(this.baseUrl + path, {
       method: 'POST',
       headers: this.headers({ 'Content-Type': contentType }),
+      credentials: 'include',
       body: isText ? String(body) : JSON.stringify(body),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      if (r.status === 401) {
-        throw new Error('Authentication required: set your SOC API Bearer token in Backend Settings.');
-      }
-      throw new Error(data.error || `HTTP ${r.status}`);
+      const err = new Error(
+        r.status === 401
+          ? data.error || 'Sign in required.'
+          : data.error || `HTTP ${r.status}`
+      );
+      err.status = r.status;
+      throw err;
     }
     return data;
   }
@@ -137,6 +145,7 @@ export class SocApiClient {
         try {
           const res = await fetch(this.baseUrl + '/api/stream', {
             headers: this.headers({ Accept: 'text/event-stream' }),
+            credentials: 'include',
             signal: ctrl.signal,
           });
           if (!res.ok || !res.body) throw new Error(`Stream HTTP ${res.status}`);
@@ -234,5 +243,38 @@ export class SocApiClient {
 
   addChangeWindow(win) {
     return this.post('/api/change-windows', { ...win, by: 'Console analyst' });
+  }
+
+  // Built-in auth, sessions, and invite-only team management
+  authStatus() {
+    return this.get('/api/auth/status', 5000);
+  }
+
+  authSetup(name, email, password) {
+    return this.post('/api/auth/setup', { name, email, password });
+  }
+
+  authLogin(email, password) {
+    return this.post('/api/auth/login', { email, password });
+  }
+
+  authLogout() {
+    return this.post('/api/auth/logout', {});
+  }
+
+  authAcceptInvite(code, name, password) {
+    return this.post('/api/auth/accept-invite', { code, name, password });
+  }
+
+  listTeam() {
+    return this.get('/api/auth/users', 5000);
+  }
+
+  createInvite(email, role) {
+    return this.post('/api/auth/invites', { email, role });
+  }
+
+  updateUser(id, patch) {
+    return this.post('/api/auth/users/' + encodeURIComponent(id), patch);
   }
 }

@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .account_scope import EVENT_WINDOW, from_query, get_scope
 from .agents import prompts as P, shortlived as S
+from .auth import AuthManager, cookie_header, has_role
 from .normalizer import normalize_batch
 from .discovery import run_discovery_cycle, scope_discovery
 from .knowledge_graph import build_knowledge_graph
@@ -53,6 +54,9 @@ def make_handler(hub):
     store = hub.store
     token = os.environ.get('SOC_API_TOKEN', '')
     auth_reads = bool(token) and os.environ.get('SOC_AUTH_READS', '').lower() in ('1', 'true', 'yes')
+    require_auth = os.environ.get('SOC_REQUIRE_AUTH', '').lower() in ('1', 'true', 'yes')
+    auth = AuthManager(store, require_auth_env=require_auth)
+    cookie_secure_env = os.environ.get('SOC_COOKIE_SECURE', '').lower() in ('1', 'true', 'yes')
     origins = set(hub.cfg.get('cors_origins', ['http://localhost:4173', 'http://127.0.0.1:4173']))
     local_bind = hub.cfg.get('bind', '127.0.0.1') in ('127.0.0.1', 'localhost')
 
@@ -62,6 +66,18 @@ def make_handler(hub):
         def log_message(self, *a):   # the audit log lives in the store, not on stderr
             pass
 
+        def _is_secure(self):
+            return cookie_secure_env or self.headers.get('X-Forwarded-Proto', '').lower() == 'https'
+
+        def _bearer_ok(self):
+            return bool(token) and hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token)
+
+        def _identity(self):
+            if self._bearer_ok():
+                return dict(id='api-token', email='api-token', name='API Token', role='owner', active=True), True
+            u = auth.user_from_cookie(self.headers.get('Cookie', ''))
+            return u, False
+
         def _origin_ok(self, origin):
             if origin in origins:
                 return True
@@ -69,13 +85,15 @@ def make_handler(hub):
                 return True
             return False
 
-        def send(self, code, body, ctype='application/json'):
+        def send(self, code, body, ctype='application/json', set_cookie=None):
             data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
             self.send_response(code)
             self.send_header('Content-Type', ctype + ('; charset=utf-8' if ('json' in ctype or 'html' in ctype or 'javascript' in ctype or 'css' in ctype) else ''))
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
+            if set_cookie:
+                self.send_header('Set-Cookie', set_cookie)
             self.cors()
             self.end_headers()
             self.wfile.write(data)
@@ -85,6 +103,7 @@ def make_handler(hub):
             self.send_header('Vary', 'Origin')
             if origin and self._origin_ok(origin):
                 self.send_header('Access-Control-Allow-Origin', origin)
+                self.send_header('Access-Control-Allow-Credentials', 'true')
                 self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
                 self.send_header('Access-Control-Max-Age', '600')
@@ -142,8 +161,24 @@ def make_handler(hub):
             limit = min(500, max(1, int(qs.get('limit', ['100'])[0] or 100)))
             offset = max(0, int(qs.get('offset', ['0'])[0] or 0))
             p = u.path.rstrip('/') or '/'
-            if auth_reads and p.startswith('/api/') and p != '/api/health':
-                if not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token):
+            user, is_bearer = self._identity()
+            if p == '/api/auth/status':
+                return self.send(200, dict(
+                    setup_required=auth.setup_required(),
+                    enforced=auth.enforced(),
+                    authenticated=bool(user and not is_bearer),
+                    user=None if is_bearer else user,
+                ))
+            if p == '/api/auth/users':
+                if not user:
+                    return self.send(401, {'error': 'Sign in required'})
+                if not has_role(user, 'owner'):
+                    return self.send(403, {'error': 'Owner role required'})
+                return self.send(200, auth.list_team())
+            if p.startswith('/api/') and p != '/api/health':
+                if auth.enforced() and not user:
+                    return self.send(401, {'error': 'Sign in required'})
+                if auth_reads and not user:
                     return self.send(401, {'error': 'Missing or wrong bearer token'})
             try:
                 account = from_query(qs)        # '' means all accounts
@@ -291,8 +326,15 @@ def make_handler(hub):
                 return self.send(500, {'error': f'{type(e).__name__}: {e}'})
 
         def do_POST(self):
-            if token and not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token):
-                return self.send(401, {'error': 'Missing or wrong bearer token'})
+            p = urlparse(self.path).path.rstrip('/')
+            user, is_bearer = self._identity()
+            public_post = p in ('/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/auth/accept-invite')
+            if not public_post:
+                if auth.enforced():
+                    if not user:
+                        return self.send(401, {'error': 'Sign in required'})
+                elif token and not is_bearer:
+                    return self.send(401, {'error': 'Missing or wrong bearer token'})
             ctype = self.headers.get('Content-Type', '')
             if 'json' not in ctype and 'text/plain' not in ctype:   # also stops cross-site form posts
                 return self.send(415, {'error': 'Send application/json'})
@@ -307,8 +349,75 @@ def make_handler(hub):
                     body = json.loads(raw_bytes)
             except ValueError:
                 return self.send(400, {'error': 'Body is not valid JSON'})
-            p = urlparse(self.path).path.rstrip('/')
-            by = str(body.get('by', 'analyst'))[:60] if isinstance(body, dict) else 'analyst'
+            # Auth endpoints (setup, login, logout, invite acceptance)
+            ip = self.client_address[0] if self.client_address else ''
+            ua = self.headers.get('User-Agent', '')
+            if p == '/api/auth/setup':
+                try:
+                    if not isinstance(body, dict):
+                        raise ValueError('Send JSON object')
+                    u, tok = auth.setup_owner(body.get('name'), body.get('email'), body.get('password'), ip, ua)
+                    return self.send(201, {'ok': True, 'user': u}, set_cookie=cookie_header(tok, secure=self._is_secure()))
+                except PermissionError as e:
+                    return self.send(409, {'error': str(e)})
+                except ValueError as e:
+                    return self.send(400, {'error': str(e)})
+            if p == '/api/auth/login':
+                try:
+                    if not isinstance(body, dict):
+                        raise ValueError('Send JSON object')
+                    u, tok = auth.login(body.get('email'), body.get('password'), ip, ua)
+                    return self.send(200, {'ok': True, 'user': u}, set_cookie=cookie_header(tok, secure=self._is_secure()))
+                except RuntimeError as e:
+                    return self.send(429, {'error': str(e)})
+                except PermissionError as e:
+                    return self.send(401, {'error': str(e)})
+                except ValueError as e:
+                    return self.send(400, {'error': str(e)})
+            if p == '/api/auth/logout':
+                auth.logout(self.headers.get('Cookie', ''), actor=None if is_bearer else user)
+                return self.send(200, {'ok': True}, set_cookie=cookie_header('', secure=self._is_secure(), clear=True))
+            if p == '/api/auth/accept-invite':
+                try:
+                    if not isinstance(body, dict):
+                        raise ValueError('Send JSON object')
+                    u, tok = auth.accept_invite(body.get('code'), body.get('name'), body.get('password'), ip, ua)
+                    return self.send(201, {'ok': True, 'user': u}, set_cookie=cookie_header(tok, secure=self._is_secure()))
+                except PermissionError as e:
+                    return self.send(403, {'error': str(e)})
+                except ValueError as e:
+                    return self.send(400, {'error': str(e)})
+            # RBAC enforcement when auth is active
+            owner_only = (p in ('/api/autonomy', '/api/change-windows', '/api/decoys', '/api/inventory', '/api/auth/invites')
+                          or p.startswith('/api/onboarding') or p.startswith('/api/auth/users/'))
+            if auth.enforced() and user:
+                need = 'owner' if owner_only else 'analyst'
+                if not has_role(user, need):
+                    return self.send(403, {'error': f'{need.title()} role required'})
+            # Admin user/invite management
+            if p == '/api/auth/invites':
+                if not user or not has_role(user, 'owner'):
+                    return self.send(403, {'error': 'Owner role required'})
+                try:
+                    inv = auth.create_invite(body.get('email'), body.get('role', 'analyst'), user)
+                    return self.send(201, inv)
+                except ValueError as e:
+                    return self.send(400, {'error': str(e)})
+            m = re.fullmatch(r'/api/auth/users/([\w-]+)', p)
+            if m:
+                if not user or not has_role(user, 'owner'):
+                    return self.send(403, {'error': 'Owner role required'})
+                try:
+                    u = auth.update_user(m[1], role=body.get('role'), active=body.get('active'), actor=user)
+                    return self.send(200, {'user': u})
+                except KeyError as e:
+                    return self.send(404, {'error': str(e).strip("'")})
+                except ValueError as e:
+                    return self.send(400, {'error': str(e)})
+            if user and not is_bearer:
+                by = f"{user['name']} ({user['email']})"[:60]
+            else:
+                by = str(body.get('by', 'analyst'))[:60] if isinstance(body, dict) else 'analyst'
             try:
                 if p in ('/api/alerts', '/api/logs/ingest'):
                     alerts, fmts = normalize_batch(body)

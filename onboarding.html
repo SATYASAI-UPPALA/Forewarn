@@ -507,7 +507,7 @@
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), opts.timeout || 60000);
     try {
-      const r = await fetch(API + path, { method: opts.body ? 'POST' : 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, signal: ctl.signal, cache: 'no-store' });
+      const r = await fetch(API + path, { method: opts.body ? 'POST' : 'GET', headers, credentials: 'include', body: opts.body ? JSON.stringify(opts.body) : undefined, signal: ctl.signal, cache: 'no-store' });
       let data = {};
       try { data = await r.json(); } catch (e) {}
       if (r.status === 401) { $('#needToken').hidden = false; }

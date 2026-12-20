@@ -43,13 +43,20 @@ import { ApprovalsView } from './views/ApprovalsView.js';
 import { LogsView } from './views/LogsView.js';
 import { OnboardingView } from './views/OnboardingView.js';
 import { WelcomeTour } from './views/WelcomeTour.js';
+import { AuthScreen, TeamModal } from './views/AuthScreen.js';
 
-// #console opens the app, #welcome the onboarding tour; anything else is the landing site.
+// #console opens the app, #welcome the onboarding tour, #login / #setup / #invite=... auth screens; anything else is the landing site.
 function modeFromHash() {
   const h = window.location.hash;
   if (h === '#console') return 'app';
   if (h === '#welcome') return 'tour';
+  if (h === '#login' || h === '#setup' || h.startsWith('#invite=')) return 'auth';
   return 'site';
+}
+
+function inviteCodeFromHash() {
+  const h = window.location.hash;
+  return h.startsWith('#invite=') ? decodeURIComponent(h.slice(8)) : '';
 }
 
 const VIEW_TITLES = {
@@ -255,6 +262,11 @@ export function App() {
     }
   });
 
+  // Auth state (invite-only RBAC; activates once owner account is created or SOC_REQUIRE_AUTH=1)
+  const [authState, setAuthState] = useState({ checked: false, setup_required: false, enforced: false, authenticated: false, user: null });
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [inviteCode, setInviteCode] = useState(inviteCodeFromHash);
+
   // UI state
   const [drawer, setDrawer] = useState(null);
   const [cmdkOpen, setCmdkOpen] = useState(false);
@@ -358,6 +370,19 @@ export function App() {
     };
   }, [mode, refreshAccounts]);
 
+  const refreshAuth = useCallback(async () => {
+    try {
+      const s = await client.authStatus();
+      setAuthState({ checked: true, ...s });
+    } catch (e) {
+      setAuthState((prev) => ({ ...prev, checked: true }));
+    }
+  }, [client]);
+
+  useEffect(() => {
+    refreshAuth();
+  }, [refreshAuth]);
+
   // Never show one account's records under another account's name
   const scopeRef = useRef(accountSub);
   useEffect(() => {
@@ -382,11 +407,14 @@ export function App() {
         setLiveOk(true);
         setLiveErr('');
       } catch (e) {
+        if (e && e.status === 401) {
+          refreshAuth();
+        }
         setLiveOk(false);
         setLiveErr(e.message || 'Unreachable');
       }
     },
-    [client, liveCaseSel, accountSub, accountReady]
+    [client, liveCaseSel, accountSub, accountReady, refreshAuth]
   );
 
   useEffect(() => {
@@ -461,11 +489,45 @@ export function App() {
     toast(next ? `Showing ${next.display_name}` : 'Showing all accounts');
   };
 
+  // Keep inviteCode in sync if hash changes
+  useEffect(() => {
+    const syncInvite = () => setInviteCode(inviteCodeFromHash());
+    window.addEventListener('hashchange', syncInvite);
+    return () => window.removeEventListener('hashchange', syncInvite);
+  }, []);
+
   const openTour = () => {
     window.history.replaceState(null, '', '#welcome');
     setMode('tour');
     setDrawer(null);
     window.scrollTo(0, 0);
+  };
+
+  const openAuth = (targetHash = '#login') => {
+    window.history.replaceState(null, '', targetHash);
+    setInviteCode(inviteCodeFromHash());
+    setMode('auth');
+    setDrawer(null);
+    refreshAuth();
+    window.scrollTo(0, 0);
+  };
+
+  const handleAuthenticated = (user) => {
+    setAuthState({ checked: true, setup_required: false, enforced: true, authenticated: true, user });
+    setInviteCode('');
+    toast(`Signed in as ${user.name}`);
+    openConsole('live');
+  };
+
+  const handleLogout = async () => {
+    try {
+      await client.authLogout();
+    } catch (e) {}
+    setAuthState((prev) => ({ ...prev, authenticated: false, user: null }));
+    setLiveData(null);
+    setTeamOpen(false);
+    toast('Signed out');
+    if (authState.enforced) openAuth('#login');
   };
 
   const switchTenant = (id) => {
@@ -774,6 +836,32 @@ export function App() {
     [isLive, liveData, demoState, demoPaused]
   );
 
+  // Render AuthScreen for #login, #setup, #invite=..., or when live backend enforces auth and user is signed out
+  const needsLiveAuth = mode === 'app' && isLive && authState.enforced && !authState.authenticated && !apiToken;
+  if (mode === 'auth' || needsLiveAuth) {
+    const h = window.location.hash;
+    const screenMode = inviteCode
+      ? 'invite'
+      : h === '#setup' || (authState.setup_required && h !== '#login')
+      ? 'setup'
+      : 'login';
+    return html`
+      <div>
+        <${AuthScreen}
+          mode=${screenMode}
+          inviteCode=${inviteCode}
+          client=${client}
+          theme=${theme}
+          onToggleTheme=${() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onAuthenticated=${handleAuthenticated}
+          onBack=${openSite}
+          onSkipDemo=${() => openConsole('t1')}
+        />
+        <${Toast} message=${toastMsg} />
+      </div>
+    `;
+  }
+
   if (mode === 'tour') {
     return html`
       <div>
@@ -798,6 +886,8 @@ export function App() {
           onOpenApp=${() => openConsole()}
           onOpenLive=${() => openConsole('live')}
           onOpenTour=${openTour}
+          onOpenLogin=${() => openAuth(authState.setup_required ? '#setup' : '#login')}
+          authUser=${authState.user}
         />
         <${Toast} message=${toastMsg} />
       </div>
@@ -1127,6 +1217,22 @@ export function App() {
               `
             )}
           </div>
+          ${authState.user
+            ? html`
+                <div className="auth-user">
+                  <div>
+                    <b title=${authState.user.email}>${authState.user.name}</b>
+                    <small>${authState.user.role}</small>
+                  </div>
+                  <div className="auth-user-actions">
+                    ${authState.user.role === 'owner'
+                      ? html`<button type="button" onClick=${() => setTeamOpen(true)}>Team</button>`
+                      : null}
+                    <button type="button" onClick=${handleLogout}>Sign out</button>
+                  </div>
+                </div>
+              `
+            : html`<a href="#setup" onClick=${(e) => { e.preventDefault(); openAuth(authState.setup_required ? '#setup' : '#login'); }}>${authState.setup_required ? 'Set up owner login' : 'Sign in'}</a>`}
           <a href="#welcome" onClick=${(e) => { e.preventDefault(); openTour(); }}>New here? Take the welcome tour</a>
           <a href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }}>Back to overview site</a>
           <a href="https://github.com/SATYASAI-UPPALA/Forewarn" target="_blank" rel="noreferrer">Source code (AGPL-3.0)</a>
@@ -1327,6 +1433,10 @@ export function App() {
               </div>
             `;
           })()
+        : null}
+
+      ${teamOpen && authState.user && authState.user.role === 'owner'
+        ? html`<${TeamModal} client=${client} currentUser=${authState.user} onClose=${() => setTeamOpen(false)} onToast=${toast} />`
         : null}
     </div>
   `;
