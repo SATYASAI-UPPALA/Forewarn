@@ -1129,6 +1129,7 @@ export function App() {
           </div>
           <a href="#welcome" onClick=${(e) => { e.preventDefault(); openTour(); }}>New here? Take the welcome tour</a>
           <a href="#top" onClick=${(e) => { e.preventDefault(); openSite(); }}>Back to overview site</a>
+          <a href="https://github.com/SATYASAI-UPPALA/Forewarn" target="_blank" rel="noreferrer">Source code (AGPL-3.0)</a>
         </div>
       </aside>
 

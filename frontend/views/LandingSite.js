@@ -45,7 +45,7 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
           </div>
           <div className="hero-stats">
             <span className="tag">1 LangGraph orchestrator hub</span>
-            <span className="tag">12 Long-lived agents with memory</span>
+            <span className="tag">17 Long-lived agents with memory</span>
             <span className="tag">10 Short-lived specialist types</span>
             <span className="tag">Zero-day virtual patching</span>
             <span className="tag">Multi-cloud log normalizer</span>
@@ -140,12 +140,12 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
             </div>
             <div className="arch-arrow" aria-hidden="true">→</div>
             <div className="arch-card">
-              <b>2. Hub & 12 Long-Lived Agents</b>
+              <b>2. Hub & 17 Long-Lived Agents</b>
               <p>Persistent SQLite memory for false-positive scoring, behavioural baselines, attack paths, CISA KEV & EPSS intel.</p>
             </div>
             <div className="arch-arrow" aria-hidden="true">→</div>
             <div className="arch-card">
-              <b>3. 9 Short-Lived Specialists</b>
+              <b>3. 10 Short-Lived Specialists</b>
               <p>Spawned per case under strict timeouts for domain investigation, threat hunts, patch planning & verification.</p>
             </div>
             <div className="arch-arrow" aria-hidden="true">→</div>
@@ -168,7 +168,8 @@ export function LandingSite({ theme, onToggleTheme, onOpenApp, onOpenLive, onOpe
         </section>
 
         <footer className="site-foot">
-          Forewarn Autonomous SOC Console · React 18 + Real-Time SSE Backend + Cloud Log Normalizer
+          Forewarn Autonomous SOC Console · React 18 + Real-Time SSE Backend + Cloud Log Normalizer ·{' '}
+          <a href="https://github.com/SATYASAI-UPPALA/Forewarn" target="_blank" rel="noreferrer">Source (AGPL-3.0)</a>
         </footer>
       </div>
     </div>

@@ -23,8 +23,10 @@ CREATE TABLE IF NOT EXISTS kg_edges(src TEXT, rel TEXT, dst TEXT, count INTEGER,
 CREATE TABLE IF NOT EXISTS findings(id TEXT PRIMARY KEY, ts REAL, agent TEXT, kind TEXT, key TEXT UNIQUE, title TEXT, severity TEXT,
   entities TEXT, detail TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS memory(agent TEXT, key TEXT, value TEXT, updated REAL, PRIMARY KEY(agent, key));
+CREATE TABLE IF NOT EXISTS alert_dedup(key TEXT PRIMARY KEY, alert_id TEXT, ts REAL);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts(ts);
 CREATE INDEX IF NOT EXISTS events_case ON events(case_id);
+CREATE INDEX IF NOT EXISTS alert_dedup_ts ON alert_dedup(ts);
 """
 JSON_COLS = {'entities', 'raw'}
 

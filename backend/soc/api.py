@@ -52,6 +52,7 @@ def _query_filter(sql_base, params, qs, search_cols, extra_cols, only=None):
 def make_handler(hub):
     store = hub.store
     token = os.environ.get('SOC_API_TOKEN', '')
+    auth_reads = bool(token) and os.environ.get('SOC_AUTH_READS', '').lower() in ('1', 'true', 'yes')
     origins = set(hub.cfg.get('cors_origins', ['http://localhost:4173', 'http://127.0.0.1:4173']))
     local_bind = hub.cfg.get('bind', '127.0.0.1') in ('127.0.0.1', 'localhost')
 
@@ -141,6 +142,9 @@ def make_handler(hub):
             limit = min(500, max(1, int(qs.get('limit', ['100'])[0] or 100)))
             offset = max(0, int(qs.get('offset', ['0'])[0] or 0))
             p = u.path.rstrip('/') or '/'
+            if auth_reads and p.startswith('/api/') and p != '/api/health':
+                if not hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token):
+                    return self.send(401, {'error': 'Missing or wrong bearer token'})
             try:
                 account = from_query(qs)        # '' means all accounts
             except ValueError as e:
@@ -273,7 +277,7 @@ def make_handler(hub):
                 if p == '/api/onboarding':
                     ob = getattr(hub, 'onboarding', None)
                     return self.send(200, ob.list()) if ob else self.send(503, {'error': 'Onboarding is not running'})
-                if p == '/onboarding':
+                if p in ('/onboarding', '/onboarding.html'):
                     return self._serve_file('onboarding.html')
                 if p == '/api/knowledge-graph':
                     if scope:

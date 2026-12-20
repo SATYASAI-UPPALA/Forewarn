@@ -1,133 +1,84 @@
-# SOC backend
+# Forewarn SOC Backend
 
-A hub-and-spoke agent service. One orchestrator receives every alert and finding and decides which
-agents work on it. Twelve long-lived agents keep memory and run on the orchestrator's schedule;
-nine short-lived agent types are created for one job and then end.
+A LangGraph hub-and-spoke multi-agent security operations service. One orchestrator hub routes every alert and finding across **17 long-lived agents** (12 core + 5 preventive layer) with persistent SQLite memory and **10 short-lived specialist types** spawned per job under timeouts.
 
-## Run it
+## Install & Run
 
-    python run.py                      # http://127.0.0.1:8787  (live state page at /)
-    python tools/send_test_alerts.py   # optional: push labelled test alerts through it
+```bash
+pip install -r requirements.txt
+python run.py                      # http://127.0.0.1:8787
+python tools/send_test_alerts.py   # optional: push labelled test alerts
+python tools/test_e2e_azure.py     # run E2E-01..E2E-15 acceptance suite
+```
 
-The service needs only the Python standard library (3.10 or later).
+Requires **Python 3.10+**. If `langgraph-checkpoint-sqlite` is not installed, `run.py` falls back to the standard `Orchestrator`.
 
-## See it in the console
+### Environment Variables
 
-Serve the console (`python -m http.server 4173` in the folder that holds `index.html`), open
-`http://localhost:4173`, and choose **Live backend** in the Tenant dropdown. Every page then reads
-from this service, refreshed every four seconds, and Approve, Decline and the autonomy switch act on it.
-The other two tenants are the scripted demo. The console must be served from an address listed in
-`cors_origins` in `config.json`; opening `index.html` as a file will not connect. The console does not
-send an access token, so live mode works only while `SOC_API_TOKEN` is unset.
+| Variable | Default | Purpose |
+|---|---|---|
+| `SOC_CONFIG` | `backend/config.json` | Path to a custom JSON config file |
+| `SOC_ENGINE` | `langgraph` | `langgraph` or `standard` |
+| `BIND` | `127.0.0.1` | Bind interface (set `0.0.0.0` in containers) |
+| `PORT` | `8787` | HTTP port |
+| `SOC_API_TOKEN` | *(unset)* | Require `Authorization: Bearer <token>` on all `POST` endpoints |
+| `SOC_AUTH_READS` | *(unset)* | Set `1` (with `SOC_API_TOKEN`) to also require Bearer auth on `GET /api/*` (except `/api/health`) |
 
-## Send it real alerts
+## Pages Served
 
-    POST /api/alerts      Content-Type: application/json
-    { "source": "Identity provider", "rule": "Impossible travel", "severity": "high",
-      "category": "identity", "title": "...", "description": "...",
-      "entities": { "user": "...", "host": "...", "ip": "...", "resource": "...", "country": "...", "domain": "..." } }
+- `/console` — Interactive SOC console (and `/console#welcome` for the Welcome tour)
+- `/onboarding` (and `/onboarding.html`) — Azure subscription onboarding
+- `/demo` — Preventive SOC demo
+- `/` — Live backend state page
 
-Only `title` is required. Categories: identity, cloud, workload, endpoint, network, email, data,
-deception, infra, other. Point a SIEM webhook, a log forwarder or a script at this endpoint.
+To serve the frontend separately (`python -m http.server 4173` from the repo root), keep its origin in `cors_origins` inside `config.json`.
 
-## What is real and what is not
+## Alert & Log Ingestion
 
-| Part | State |
-|---|---|
-| Orchestrator, all agents, policy engine, case store, audit log, API | Working, tested with alerts over HTTP |
-| Threat intelligence | Real: downloads the CISA KEV catalogue and reads EPSS scores from FIRST.org |
-| Agent reasoning with Claude | Written, **not yet run**: no credentials were available. Without them agents use fixed rules |
-| AWS and Azure connectors (`soc/connectors.py`) | Written, **not yet run against a live account** |
-| Response actions | **Dry run only.** Every action is decided, approved and logged, but nothing is changed |
+`POST /api/alerts` and `POST /api/logs/ingest` normalize **7 formats** (CloudTrail, GuardDuty, Azure Activity/Defender, GCP Audit, GitHub Audit, Falco, and native JSON).
 
-### Turn on Claude reasoning
+- **Persistent deduplication (`alert_dedup` SQLite table):**
+  - Alerts carrying an external ID deduplicate for `ext_dedup_window_seconds` (default `86400`s / 24h).
+  - Native alerts without an external ID deduplicate by SHA-256 content fingerprint `(source, rule, severity, category, title, entities)` for `dedup_window_seconds` (default `300`s / 5 min).
 
-    pip install anthropic
-    ant auth login          # or set ANTHROPIC_API_KEY
+## Cloud & Response Safety
 
-Restart the service. Every agent then reasons with the model set in `config.json`
-(`llm.model`). Their system prompts are in `soc/prompts.py` (also served at `GET /api/prompts`);
-edit the text there and restart to change how an agent reasons. If the model is off or a call
-fails, the agent's rule result stands.
-
-Every agent keeps its fixed rules and the model is bounded by them. It can add suspicion, stop a
-suppression, raise a severity or withdraw a verification pass. It cannot dismiss what the rules
-found, cause a suppression, lower a severity or grant a pass, and it never chooses, approves or
-carries out an action: the orchestrator's routing, the policy engine and the tool gateway are
-fixed code with no prompt. Alert text is passed to the model as untrusted data and each reply is
-limited to a fixed schema.
-
-Cost: with the model on, a suspicious alert leads to several calls (triage, investigators,
-containment notes, report). Agents on a schedule call the model only when something is new.
-
-### Connect a cloud account
-
-AWS: `pip install boto3` and provide read-only credentials through the normal chain (a role is best).
-Azure: `pip install azure-identity`, then set `azure.enabled` and `azure.subscription_id` in `config.json`.
-The Asset and Telemetry Agent then pulls GuardDuty findings and Defender for Cloud alerts every minute.
-
-### Live network traffic
-
-The Network defence page reads `GET /api/network`. Flows reach it in two ways:
-
-- **Azure VNet flow logs.** Create a flow log for each virtual network in Network Watcher and give the service principal the
-  "Storage Blob Data Reader" role on the flow-log storage account. The backend finds the storage account from the first enabled
-  flow log, or uses `network.flow_log_storage_account` in `config.json` (or `SOC_FLOWLOG_STORAGE`). Azure writes flow logs about
-  once a minute and the backend polls every `network.poll_seconds`, so the page runs one to two minutes behind.
-- **Pushed flows.** `POST /api/flows` with a list of `{ "ts", "src", "dst", "port", "bytes", "denied" }` (only `src` and `dst` are required).
-
-`soc/netflow.py` raises port sweeps, probes of admin ports, admin services reached from the internet, new lateral paths, beaconing
-and egress spikes. Each one is also ingested as a `network` alert (turn off with `network.raise_alerts: false`).
-
-### Make actions live
-
-Register a handler per action in `Gateway.handlers` (`soc/policy.py`) and set `"execute": true`.
-Do this one action at a time, starting with the most reversible, after a period in dry run.
-
-## Configuration (`config.json`)
-
-- `critical_assets`: names that always need a person's approval and that the Attack Path Agent treats as targets.
-- `decoys`: names of decoy credentials, hosts or buckets. Any alert mentioning one is treated as hostile.
-- `allowlist`: `{rule, entity, reason}` exceptions the False Positive Agent suppresses.
-- `inventory`: `{asset, vendor, product, cves, internet_facing}` for the Vulnerability and Exposure Agent.
-- `hardening`: `{name, action, target, every_hours}` schedule for the Hardening Agent.
-- `change_windows`: `{target, start, end, ref}` (Unix seconds) for the Infra Alert Validation Agent.
-- `autonomy`, `min_confidence_for_auto`, `max_auto_actions_per_hour`, `max_short_lived`: limits on automation.
-
-Decoys, inventory items and change windows can also be added while running: `POST /api/decoys`,
-`/api/inventory`, `/api/change-windows`.
-
-## API
-
-| Method and path | Purpose |
-|---|---|
-| GET `/api/health` | Status, model, connectors, action mode |
-| GET `/api/agents` | Orchestrator, long-lived agents, short-lived types and recent runs |
-| GET `/api/knowledge` | Attack patterns the Knowledge Base Agent has learned from closed cases |
-| GET `/api/alerts`, `/api/cases`, `/api/cases/{id}`, `/api/findings`, `/api/approvals`, `/api/actions`, `/api/events` | Read state (`?limit=`) |
-| POST `/api/alerts` | Ingest one alert or a list |
-| POST `/api/approvals/{id}` | `{"decision": "approve" or "decline", "by": "name"}` |
-| POST `/api/cases/{id}/close` | A person closes a case: `{"verdict": "true_positive" / "benign" / "false_positive"}` |
-| POST `/api/autonomy` | `{"enabled": false}` pauses all automatic actions |
-
-## Security notes
-
-- Binds to `127.0.0.1`. Before changing `bind`, set `SOC_API_TOKEN`; writes then need `Authorization: Bearer <token>`. Reads are not authenticated, so put it behind your own gateway.
-- The policy engine (`soc/policy.py`) is fixed rules. Unknown actions are denied; some actions always need a person.
-- State is in `data/soc.db` (SQLite). Delete that file to start clean.
+- See the root [`README.md`](../README.md) for the full Azure RBAC and Microsoft Graph permission table.
+- All response actions go through the fixed-rule `Policy` and `Gateway` (`soc/policy.py`).
+- `execute` defaults to `false` (dry-run). Individual handlers can be opted in via `live_actions` (e.g., `disable_account`, `enable_account`), always gated by Level 3 human approval and `protected_identities`.
+- State lives in `data/soc.db` (SQLite). Delete `data/soc.db` to start clean.
 
 ## Layout
 
-    run.py                  entry point
-    config.json             settings
-    soc/orchestrator.py     the hub: intake, routing, playbooks, cases, approvals, scheduler
-    soc/agents/longlived.py the twelve long-lived agents
-    soc/agents/shortlived.py the nine short-lived agent types
-    soc/agents/base.py      agent base classes
-    soc/policy.py           policy engine and tool gateway
-    soc/llm.py              Claude reasoning layer
-    soc/connectors.py       AWS and Azure connectors
-    soc/store.py            SQLite store and agent memory
-    soc/api.py              HTTP API
-    soc/live.html           live state page
-    tools/send_test_alerts.py  test alerts
+```text
+run.py                    entry point (supports SOC_CONFIG, SOC_ENGINE, BIND, PORT)
+config.json               runtime configuration (placeholders only)
+requirements.txt          Python dependencies
+soc/
+  api.py                  HTTP API, SSE stream, static serving
+  store.py                SQLite store, agent memory, persistent alert_dedup
+  policy.py               fixed-rule policy engine & tool gateway
+  normalizer.py           7-format log/alert normalizer
+  connectors.py           AWS & Azure connectors
+  onboarding.py           Azure app-registration onboarding & permission checks
+  account_scope.py        per-subscription API scoping
+  discovery.py            8-domain asset discovery
+  knowledge_graph.py      contextual risk & knowledge graph
+  netflow.py              network flow monitor & anomaly detection
+  identity_paths.py       identity × vulnerability attack paths
+  identity_response.py    reversible Entra ID disable/enable handlers
+  preventive.py           preventive SOC layer & local host discovery
+  winvuln.py              Windows vulnerability scanner
+  llm.py                  optional LLM reasoning layer
+  agents/
+    hub.py                LangGraphOrchestrator hub & alert ingestion
+    orchestrator.py       standard Orchestrator fallback
+    reactive_graph.py     reactive alert LangGraph
+    finding_graph.py      proactive finding LangGraph
+    proactive_graph.py    scheduled 4-wave proactive LangGraph
+    longlived.py          12 core long-lived agents
+    shortlived.py         10 short-lived specialist types
+tools/
+  send_test_alerts.py     sample alert sender
+  test_e2e_azure.py       automated E2E-01..E2E-15 acceptance suite
+```

@@ -217,6 +217,28 @@ def verify_azure(tenant_id, client_id, client_secret, subscription_id):
     except (LookupError, OnboardingError):
         add('defender', 'Read Defender for Cloud (Security Reader)', 'warn', 'Defender for Cloud is not available on this subscription.')
 
+    # Probe Microsoft Graph read permissions (optional/recommended checks; never block basic subscription onboarding)
+    graph_scope = 'https://graph.microsoft.com/.default'
+    try:
+        gtok = cred.get_token(graph_scope).token
+        for cid, label, path, perm in (
+            ('graph_users', 'Read Entra ID users (User.Read.All)', 'https://graph.microsoft.com/v1.0/users?$top=1&$select=id', 'User.Read.All / Directory.Read.All'),
+            ('graph_signins', 'Read Entra sign-in logs (AuditLog.Read.All)', 'https://graph.microsoft.com/v1.0/auditLogs/signIns?$top=1', 'AuditLog.Read.All'),
+        ):
+            try:
+                greq = urllib.request.Request(path, headers={'Authorization': 'Bearer ' + gtok})
+                with urllib.request.urlopen(greq, timeout=15):
+                    add(cid, label, 'ok', 'Readable via Microsoft Graph')
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    add(cid, label, 'warn', f'Grant Microsoft Graph application permission {perm} with admin consent.')
+                else:
+                    add(cid, label, 'warn', f'Microsoft Graph returned HTTP {e.code}.')
+            except urllib.error.URLError:
+                add(cid, label, 'warn', 'Could not reach Microsoft Graph to verify this permission.')
+    except OnboardingError:
+        add('graph_users', 'Microsoft Graph permissions', 'warn', 'Could not obtain a Graph token. Grant User.Read.All and AuditLog.Read.All with admin consent.')
+
     passed = not any(c['state'] == 'fail' for c in checks)
     return checks, info, (cred if passed else None)
 

@@ -6,6 +6,8 @@ Unifies:
   - proactive_graph (4-Wave Coordinated Long-Lived Preemptive + Learning Agents)
   - SqliteSaver checkpointing & full REST/SSE compatibility
 """
+import hashlib
+import json
 import os
 import queue
 import sqlite3
@@ -200,26 +202,38 @@ class LangGraphOrchestrator:
         if not isinstance(raw, dict) or not str(raw.get('title', '')).strip():
             raise ValueError('An alert needs at least a title')
         raw_meta = raw.get('raw') or {}
+        now_ts = time.time()
         ext_key = self._ext_key(raw_meta)
-        if ext_key:
-            with self._dedup_lock:
-                if ext_key in self._ext_seen:
-                    return self._ext_seen[ext_key], True
         ts = raw.get('ts')
         if isinstance(ts, str):
             ts = datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
         sev = str(raw.get('severity', 'medium')).lower()
+        sev = sev if sev in SEVERITIES else 'medium'
         cat = str(raw.get('category', 'other')).lower()
+        cat = cat if cat in CATEGORIES else 'other'
         ents = {k: str(v)[:200] for k, v in (raw.get('entities') or {}).items() if k in ENTITY_KEYS and v}
         src = str(raw.get('source', 'api'))[:80]
+        rule = str(raw.get('rule') or raw['title'])[:160]
+        title = str(raw['title'])[:300]
+        if ext_key:
+            dedup_key = 'ext:' + ext_key
+            ttl = float(self.cfg.get('ext_dedup_window_seconds', 86400))
+        else:
+            fp_src = json.dumps([src, rule, sev, cat, title, ents], sort_keys=True, separators=(',', ':'))
+            dedup_key = 'fp:' + hashlib.sha256(fp_src.encode('utf-8')).hexdigest()
+            ttl = float(self.cfg.get('dedup_window_seconds', 300))
+        with self._dedup_lock:
+            row = self.store.one('SELECT alert_id, ts FROM alert_dedup WHERE key=?', (dedup_key,))
+            if row and (now_ts - float(row['ts'] or 0)) < ttl:
+                return row['alert_id'], True
         a = dict(
             id=self.store.new_id('ALR'),
-            ts=float(ts) if ts else time.time(),
+            ts=float(ts) if ts else now_ts,
             source=src,
-            rule=str(raw.get('rule') or raw['title'])[:160],
-            severity=sev if sev in SEVERITIES else 'medium',
-            category=cat if cat in CATEGORIES else 'other',
-            title=str(raw['title'])[:300],
+            rule=rule,
+            severity=sev,
+            category=cat,
+            title=title,
             description=str(raw.get('description', ''))[:4000],
             entities=ents,
             raw=raw_meta,
@@ -231,13 +245,18 @@ class LangGraphOrchestrator:
         )
         self.store.insert('alerts', a)
         with self._dedup_lock:
-            if ext_key:
-                if len(self._ext_seen) > 10000:
-                    self._ext_seen.clear()
-                self._ext_seen[ext_key] = a['id']
+            self.store.x(
+                'INSERT INTO alert_dedup(key, alert_id, ts) VALUES(?,?,?) '
+                'ON CONFLICT(key) DO UPDATE SET alert_id=excluded.alert_id, ts=excluded.ts',
+                (dedup_key, a['id'], now_ts),
+            )
+            if self._ext_seen.get('_last_prune', 0) + 300 < now_ts:
+                max_ttl = max(ttl, float(self.cfg.get('ext_dedup_window_seconds', 86400)))
+                self.store.x('DELETE FROM alert_dedup WHERE ts < ?', (now_ts - max_ttl,))
+                self._ext_seen['_last_prune'] = now_ts
             st = self.ingest_stats.setdefault(src, {'source': src, 'count': 0, 'last_ts': None, 'format': raw_meta.get('format', 'native')})
             st['count'] += 1
-            st['last_ts'] = time.time()
+            st['last_ts'] = now_ts
             if raw_meta.get('format'):
                 st['format'] = raw_meta['format']
         self.q.put(('alert', a['id']))
