@@ -58,11 +58,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Build release zip package
+        run: |
+          ZIP_NAME="forewarn-${{ github.ref_name }}.zip"
+          git archive --format=zip --prefix="forewarn-${{ github.ref_name }}/" -o "$ZIP_NAME" HEAD
+          sha256sum "$ZIP_NAME" > "${ZIP_NAME}.sha256"
+          ls -lh "$ZIP_NAME" "${ZIP_NAME}.sha256"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            forewarn-${{ github.ref_name }}.zip
+            forewarn-${{ github.ref_name }}.zip.sha256
           body: |
             ### Run with Docker
 
@@ -71,4 +81,13 @@ jobs:
             docker run -p 8787:8787 -v forewarn-data:/app/backend/data ghcr.io/satyasai-uppala/forewarn:${{ github.ref_name }}
             ```
 
-            Open `http://127.0.0.1:8787/console` (Welcome tour: `#welcome`, Onboarding: `/onboarding`).
+            ### Run from Zip Package
+
+            Download `forewarn-${{ github.ref_name }}.zip` below (SHA-256 checksum included), extract it, then:
+
+            ```bash
+            pip install -r backend/requirements.txt
+            python backend/run.py
+            ```
+
+            Open `http://127.0.0.1:8787/console` (Overview → Register / Sign in → Console; Welcome tour: `#welcome`; Onboarding: `/onboarding`).
