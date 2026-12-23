@@ -12,7 +12,7 @@ COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
 # Copy application code (runtime data stays in /app/backend/data volume)
-COPY index.html onboarding.html LICENSE README.md ./
+COPY index.html onboarding.html LICENSE LICENSE-COMMERCIAL.md NOTICE README.md ./
 COPY frontend ./frontend
 COPY backend ./backend
 

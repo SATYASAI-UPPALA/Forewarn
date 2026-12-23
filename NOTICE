@@ -1,0 +1,35 @@
+Forewarn
+Copyright (c) 2026 Satya sai uppala
+
+This product is dual-licensed:
+  1. Open source: GNU Affero General Public License v3.0 (AGPL-3.0-only).
+     See LICENSE for the full license text.
+  2. Commercial license: available separately from the copyright holder
+     for organizations that require use, modification, or hosting without
+     AGPL-3.0 copyleft obligations. See LICENSE-COMMERCIAL.md.
+
+Repository: https://github.com/SATYASAI-UPPALA/Forewarn
+
+-------------------------------------------------------------------------------
+Third-Party Notices (Vendored Frontend Assets)
+-------------------------------------------------------------------------------
+
+1. React & ReactDOM (frontend/vendor/react.production.min.js,
+   frontend/vendor/react-dom.production.min.js)
+   License: MIT License
+   Copyright (c) Meta Platforms, Inc. and affiliates.
+   https://github.com/facebook/react/blob/main/LICENSE
+
+2. HTM - Hyperscript Tagged Markup (frontend/vendor/htm.umd.js)
+   License: Apache License 2.0
+   Copyright (c) Jason Miller and contributors.
+   https://github.com/developit/htm/blob/master/LICENSE
+
+-------------------------------------------------------------------------------
+External Runtime Dependencies (Not Vendored)
+-------------------------------------------------------------------------------
+
+Python dependencies installed from backend/requirements.txt (langgraph,
+langgraph-checkpoint-sqlite, networkx, anthropic, boto3, azure-identity) and
+their transitive packages remain governed by their respective upstream
+licenses.

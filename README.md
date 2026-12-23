@@ -5,7 +5,7 @@
 Forewarn discovers hybrid assets, learns identity behaviour, pairs behavioural departures with real asset vulnerabilities into attack paths, and contains threats **before they reach critical data** — all governed by a fixed-rule policy engine with dry-run defaults and human approval for high-impact actions.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
-![Commercial License](https://img.shields.io/badge/Commercial_License-Available-0D9488)
+[![Commercial License](https://img.shields.io/badge/Commercial_License-Available-0D9488)](LICENSE-COMMERCIAL.md)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)
 ![Frontend](https://img.shields.io/badge/Frontend-React%2018%20(No%20Build)-61DAFB)
 ![Engine](https://img.shields.io/badge/Engine-LangGraph-1C3C3C)
@@ -218,6 +218,9 @@ See [`backend/README.md`](backend/README.md), [`forwarders/README.md`](forwarder
 ├── forwarders/              # AWS Lambda, Azure Function, Fluent Bit, and Vector forwarders
 ├── docs/                    # Architecture blueprints
 ├── LICENSE                  # GNU AGPL-3.0 License
+├── LICENSE-COMMERCIAL.md    # Commercial licensing terms overview
+├── NOTICE                   # Copyright & third-party notices
+├── CONTRIBUTING.md          # Contribution guide & dual-license CLA
 ├── SECURITY.md              # Vulnerability disclosure policy
 └── README.md
 ```
@@ -235,11 +238,11 @@ See [`backend/README.md`](backend/README.md), [`forwarders/README.md`](forwarder
 
 ## License
 
-Forewarn is **dual-licensed**:
+Forewarn is **dual-licensed** (`AGPL-3.0-only` + Commercial):
 
 1. **Open Source — GNU Affero General Public License v3.0 (AGPL-3.0)**
-   You may use, study, modify, and distribute this software under the terms of the [`LICENSE`](LICENSE) file. If you modify Forewarn and make it available to users over a network (including as a hosted or SaaS service), you must release your modified source code under AGPL-3.0.
+   You may use, study, modify, and distribute this software under the terms of [`LICENSE`](LICENSE). If you modify Forewarn and make it available to users over a network (including as a hosted or SaaS service), you must release your modified source code under AGPL-3.0.
 2. **Commercial License**
-   If you want to embed, modify, or host Forewarn internally or as a commercial product without AGPL-3.0 copyleft obligations, a separate commercial license is available. Contact the repository owner (**Satya sai uppala**) via GitHub ([`SATYASAI-UPPALA/Forewarn`](https://github.com/SATYASAI-UPPALA/Forewarn)) to request commercial licensing terms.
+   If you want to embed, modify, or host Forewarn internally or as a commercial product without AGPL-3.0 copyleft obligations, a separate commercial license is available — see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md).
 
-> **Contributor note:** External contributions are accepted with the understanding that they may be distributed under both the AGPL-3.0 and commercial licenses (add a CLA before accepting third-party pull requests for commercial redistribution).
+See [`NOTICE`](NOTICE) for copyright and third-party vendor acknowledgements, and [`CONTRIBUTING.md`](CONTRIBUTING.md) for the Contributor License Agreement (CLA) covering dual-licensed contributions.
