@@ -10,6 +10,10 @@ Forewarn discovers hybrid assets, learns identity behaviour, pairs behavioural d
 ![Frontend](https://img.shields.io/badge/Frontend-React%2018%20(No%20Build)-61DAFB)
 ![Engine](https://img.shields.io/badge/Engine-LangGraph-1C3C3C)
 
+![Forewarn Interactive Demo](docs/assets/demo.gif)
+
+> **[Try it in 2 minutes →](docs/TRY_IT_IN_2_MINUTES.md)** · **[Welcome Tour](docs/assets/social-preview.png)** · **[Latest Release](https://github.com/SATYASAI-UPPALA/Forewarn/releases)**
+
 ---
 
 ## 1. The Problem It Mitigates
@@ -216,7 +220,7 @@ See [`backend/README.md`](backend/README.md), [`forwarders/README.md`](forwarder
 │   ├── soc/                 # API, LangGraph hub, agents, connectors, policy, KG, onboarding
 │   └── tools/               # Test alert sender & Azure E2E test suite
 ├── forwarders/              # AWS Lambda, Azure Function, Fluent Bit, and Vector forwarders
-├── docs/                    # Architecture blueprints
+├── docs/                    # Blueprints, 2-minute quick-start, README assets
 ├── LICENSE                  # GNU AGPL-3.0 License
 ├── LICENSE-COMMERCIAL.md    # Commercial licensing terms overview
 ├── NOTICE                   # Copyright & third-party notices
