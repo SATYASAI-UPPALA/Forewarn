@@ -236,7 +236,7 @@ See [`backend/README.md`](backend/README.md), [`forwarders/README.md`](forwarder
 - **Verified locally (no cloud account required):** LangGraph orchestrator, all rule-mode agents, policy engine, approvals, SQLite audit log, local host discovery, CISA KEV refresh, REST API, SSE stream, Welcome tour, and interactive console.
 - **Requires credentials / live setup:** Azure/AWS connectors, Entra sign-in polling, live account disable/enable, and LLM reasoning (falls back to fixed rules when off).
 - **Security boundary:** Binds to `127.0.0.1` by default. Set `SOC_API_TOKEN` before exposing write endpoints beyond localhost, and put read endpoints behind an authenticating reverse proxy. See [`SECURITY.md`](SECURITY.md).
-- **Placeholder names:** "Forewarn", "Meridian Bank", and "Asteria Retail" are placeholders.
+- **Placeholder names:** "Meridian Bank" and "Asteria Retail" are demo placeholder tenant names.
 
 ---
 
