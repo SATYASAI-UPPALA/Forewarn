@@ -26,9 +26,10 @@ A commercial license is recommended or required if you want to:
 
 ## How to Request a Commercial License
 
-Contact the copyright holder (**Satya sai uppala**) via GitHub:
+Contact the copyright holder (**Satya sai uppala**) directly:
 
-- Repository: [`SATYASAI-UPPALA/Forewarn`](https://github.com/SATYASAI-UPPALA/Forewarn)
+- **Phone / WhatsApp:** `+91 9390656643`
+- **Repository:** [`SATYASAI-UPPALA/Forewarn`](https://github.com/SATYASAI-UPPALA/Forewarn)
 
 Please include:
 1. Your organization name and intended use case (internal deployment, OEM embedding, or hosted SaaS).
